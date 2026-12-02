@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202035949">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202075921">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -446,6 +446,13 @@ tailwind.config = { theme: { extend: {
   .sc-pbar input[type=number]{ width:74px; border:1.5px solid var(--line); border-radius:8px;
                                padding:6px 8px; font-size:13px; font-weight:700; }
   .sc-pnote{ font-size:11.5px; color:var(--faint); }
+  .sc-psel{ border:1.5px solid var(--line); border-radius:8px; padding:5px 8px; font-size:12.5px;
+            font-weight:700; background:#fff; max-width:200px; }
+  .sc-ptit{ flex:1; min-width:150px; border-color:var(--line) !important; }
+  .sc-rule-in{ display:block; width:100%; margin-top:6px; border:1px solid #e0cfae; border-radius:6px;
+               padding:5px 7px; font-size:12.5px; line-height:1.55; color:#7c4a20; background:#fffdf8;
+               font-family:inherit; resize:vertical; }
+  .sc-rule-in:focus{ border-color:#c58b3a; outline:none; background:#fff; }
   .sc-ptb{ min-width:0; }
   .sc-ptb td,.sc-ptb th{ padding:5px 8px; }
   .sc-ptb th:not(:first-child),.sc-ptb td:not(:first-child){ width:90px; }
@@ -3972,13 +3979,32 @@ const SC_PROTO={
   unit:'g',
   rows:[{k:'콩나물',v:'225'},{k:'분말',v:'35'},{k:'분말 푸는 물',v:'100'},
         {k:'전분',v:'10'},{k:'전분물 만드는 물',v:'40'}],
-  rule:'테스트마다 기존을 반드시 같이 조리한다. 기존 베이스가 같은 시간에 나와야 비교가 성립한다.'
+  rule:'테스트마다 기존을 반드시 같이 조리한다. 기존 베이스가 같은 시간에 나와야 비교가 성립한다. 마늘·대파·향미유를 뺀 조건이라 후보끼리 상대 비교용이다.'
 };
-function scProto(){
-  const g=scCur(); if(!g) return null;
-  if(!g.st.proto) g.st.proto=JSON.parse(JSON.stringify(SC_PROTO));
-  return g.st.proto;
+/* 완조리 틀은 수치를 비워 둔다. 매장 조리법은 묶음마다 다르고,
+   모르는 숫자를 미리 채워 두면 그게 기준인 줄 알고 그대로 돌린다. */
+function scFullProto(blend){
+  return { title:'2차 완조리 (1인)', unit:'g',
+    rows:[{k:(blend?'배합':'분말'),v:''},{k:'물',v:''},{k:'전분',v:''},
+          {k:'전분물 만드는 물',v:''},{k:'주재료',v:''},{k:'부재료 (마늘·대파·향미유 등)',v:''}],
+    rule:'매장 조리법 그대로 간다. 기존을 나란히 올려 같은 시간에 완성한다. 스크린에서 통과한 것도 완조리에서 뒤집히므로 최종 판단은 여기서 한다.' };
 }
+function scProtoList(){ const b=scIsBlend(scRound()); return [ b?SC_BLEND_PROTO:SC_PROTO, scFullProto(b) ]; }
+/* 방법은 회차마다 다르다 — 1차는 콩나물 스크린, 2차는 완조리.
+   묶음에 하나만 두면 완조리 회차에 스크린 배합이 떠 있게 된다. */
+function scProto(){
+  const g=scCur(), r=scRound(); if(!g||!r) return null;
+  if(!r.proto) r.proto=JSON.parse(JSON.stringify(g.st.proto||scProtoList()[0]));  // 묶음에 있던 옛 배합을 물려받는다
+  return r.proto;
+}
+function scProtoOf(r){ const g=scCur(); return (r&&r.proto)||(g&&g.st.proto)||null; }   // 인쇄용 — SCRND 와 무관하게 읽는다
+function scProtoPreset(i){
+  const r=scRound(), ls=scProtoList(), pr=ls[i]; if(!r) return;
+  if(!pr){ renderScRound(); return; }
+  if(!confirm(pr.title+' 틀로 바꿉니다. 지금 적어 둔 재료·수치는 사라집니다.')){ renderScRound(); return; }
+  r.proto=JSON.parse(JSON.stringify(pr)); renderScRound(); scTouch();
+}
+function scProtoTitle(v){ const p=scProto(); if(!p)return; p.title=v; renderScRound(); scTouch(); }
 function scProtoSet(f,val){ const p=scProto(); if(!p)return; p[f]=val; scTouch(); }
 function scProtoRow(i,f,val){
   const p=scProto(); if(!p||!p.rows[i])return;
@@ -4006,8 +4032,17 @@ function scProtoCard(){
     +`<td><input class="sc-pin num" value="${escapeHtml(r.v||'')}" placeholder="0" onchange="scProtoRow(${i},'v',this.value)"></td>`
     +`<td class="sc-pcal" data-pv="${escapeHtml(r.v||'')}">-</td>`
     +`<td class="sc-x"><button onclick="scProtoDel(${i})" title="이 줄 삭제">×</button></td></tr>`).join('');
+  const ls=scProtoList(), hit=ls.findIndex(x=>x.title===p.title);
+  const sel=ls.map((x,i)=>`<option value="${i}"${i===hit?' selected':''}>${escapeHtml(x.title)}</option>`).join('')
+    +`<option value="-1"${hit<0?' selected':''}>직접 입력</option>`;
   return `<details class="bd-card sc-det sc-proto" open><summary>테스트 방법 — ${escapeHtml(p.title||'')}</summary>
-    <div class="sc-rule"><b>기존을 같이 조리합니다.</b> ${escapeHtml(p.rule||'')}</div>
+    <div class="sc-pbar">
+      <label class="sc-lb">이 회차 방법</label>
+      <select class="sc-psel" onchange="scProtoPreset(parseInt(this.value,10))">${sel}</select>
+      <input class="sc-pin sc-ptit" value="${escapeHtml(p.title||'')}" placeholder="이 회차의 방법 이름" onchange="scProtoTitle(this.value)">
+    </div>
+    <div class="sc-rule"><b>기존을 같이 조리합니다.</b>
+      <textarea class="sc-rule-in" rows="2" placeholder="이 방법의 원칙" onchange="scProtoSet('rule',this.value)">${escapeHtml(p.rule||'')}</textarea></div>
     <div class="sc-pbar">
       <label class="sc-lb">이번에 올릴 구 수</label>
       <input type="number" id="scProtoN" min="1" max="20" value="3" oninput="scProtoCalc()">
@@ -4018,7 +4053,7 @@ function scProtoCard(){
       <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th id="scProtoNh">3구</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table></div>
     <div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd()">+ 재료 추가</button>
-      <span style="font-size:11px;color:var(--faint);margin-left:8px">배합은 이 묶음에 저장됩니다 — 회차마다 다시 적지 않아도 됩니다</span></div>
+      <span style="font-size:11px;color:var(--faint);margin-left:8px">이 회차의 방법입니다 — 새 회차를 만들면 직전 회차 방법을 그대로 물려받습니다</span></div>
   </details>`;
 }
 
@@ -4506,6 +4541,7 @@ function scPrintAll(){
       +(r.head?`<p class="hd">${escapeHtml(r.head)}</p>`:'')
       +(cc?'<table class="cc"><tbody>'+cc+'</tbody></table>':'')
       +(fl?'<ul>'+fl+'</ul>':'')
+      +scProtoBlock(r)
       +`<table><thead><tr><th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>`
       +scCrit(r).map(c=>'<th>'+escapeHtml(c)+'</th>').join('')
       +stages.map(st=>'<th>'+escapeHtml(st)+'</th>').join('')
@@ -4662,6 +4698,7 @@ function scAddRound(){
   const nr=g.st.rounds[g.st.rounds.length-1];
   if(scIsBlend(prev)) nr.ing=prev.ing.slice();
   else if(g.st.mode==='blend') nr.ing=SC_BLEND_ING.slice();
+  if(prev&&prev.proto) nr.proto=JSON.parse(JSON.stringify(prev.proto));   // 방법을 안 넘기면 새 회차가 조건 없이 열린다
   g.st.rounds.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   SCRND=g.st.rounds.findIndex(r=>!r.items.length && !r.title);
   if(SCRND<0) SCRND=g.st.rounds.length-1;
@@ -4702,12 +4739,26 @@ const SC_BLEND_PROTO={
   rule:'삶은 물에 배합을 풀어 약 10초 끓인 뒤 콩나물과 버무린다. 마늘·대파·향미유·아구를 뺀 조건이라 배합끼리 상대 비교용이다 — 최종 판단은 1인 완조리에서 한다. 약한 것부터 시식하고 하나 먹을 때마다 물로 입을 헹군다.'
 };
 
+/* 조건 없는 결과표는 다음 사람이 재현하지 못한다 — 인쇄물에 방법을 같이 싣는다 */
+function scProtoBlock(r){
+  const p=scProtoOf(r); if(!p) return '';
+  const rows=(p.rows||[]).filter(x=>(x.k||'').trim()||(x.v||'').trim());
+  if(!rows.length && !(p.rule||'').trim()) return '';
+  const u=escapeHtml(p.unit||'g');
+  const tb=rows.map(x=>'<tr><th>'+escapeHtml(x.k||'')+'</th><td>'
+      +escapeHtml(x.v||'')+((x.v||'').trim()?u:'')+'</td></tr>').join('');
+  return '<h2>테스트 방법 — '+escapeHtml(p.title||'')+'</h2>'
+    +(p.rule?'<p class="hd">'+escapeHtml(p.rule)+'</p>':'')
+    +(tb?'<table class="cc"><tbody>'+tb+'</tbody></table>':'');
+}
+
 function scPrint(){
   const g=scCur(), r=scRound(); if(!g||!r) return;
   const stages=r.stages||[], items=r.items||[];
   const head=`<h1>${escapeHtml(r.title||g.name)}</h1><p class="hd">${escapeHtml(r.head||'')}</p>`;
   const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
   const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
+  const pm=scProtoBlock(r);
   let body='', prev=null;
   items.forEach(it=>{
     const first=it.cat!==prev; prev=it.cat;
@@ -4736,6 +4787,7 @@ function scPrint(){
   ${head}
   ${cc?'<h2>핵심 결론</h2><table class="cc"><tbody>'+cc+'</tbody></table>':''}
   ${fl?'<h2>진행 흐름</h2><ul>'+fl+'</ul>':''}
+  ${pm}
   <h2>비교표 — 후보 ${items.length}종</h2>
   <table><thead><tr><th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
   ${scCrit(r).map(k=>'<th>'+escapeHtml(k)+'</th>').join('')}
