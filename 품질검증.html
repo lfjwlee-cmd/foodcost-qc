@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202035814">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202035949">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3672,7 +3672,9 @@ function scBlendScan(r){
 /* 조사. '후추 는' · '전분 를' 처럼 나가면 읽는 사람이 먼저 글을 의심한다. */
 function scJ(w,withBat,noBat){
   const t=String(w||'').trim(); if(!t) return noBat;
-  const c=t.charCodeAt(t.length-1);
+  const last=t[t.length-1], c=t.charCodeAt(t.length-1);
+  // 숫자로 끝나면 읽는 소리로 가린다 — 1(일)·3(삼)·6(육)·7(칠)·8(팔)·0(영)은 받침이 있다
+  if(last>='0'&&last<='9') return ('013678'.indexOf(last)>=0) ? withBat : noBat;
   if(c<0xAC00||c>0xD7A3) return noBat;
   return ((c-0xAC00)%28) ? withBat : noBat;
 }
