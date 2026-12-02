@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202023229">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202023548">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -446,7 +446,12 @@ tailwind.config = { theme: { extend: {
   .sc-pbar input[type=number]{ width:74px; border:1.5px solid var(--line); border-radius:8px;
                                padding:6px 8px; font-size:13px; font-weight:700; }
   .sc-pnote{ font-size:11.5px; color:var(--faint); }
+  .sc-ptb{ min-width:0; }
   .sc-ptb td,.sc-ptb th{ padding:5px 8px; }
+  .sc-ptb th:not(:first-child),.sc-ptb td:not(:first-child){ width:90px; }
+  .sc-ptb td.sc-x,.sc-ptb th:last-child{ width:28px; }
+  .sc-etb{ min-width:580px; }
+  .sc-etb th:first-child,.sc-etb td:first-child{ width:132px; }
   .sc-ptb .num,.sc-ptb td.sc-pcal{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .sc-ptb td.sc-pcal{ font-weight:800; color:#2b2823; background:#faf9f7; }
   .sc-pin{ width:100%; min-width:62px; border:1px solid transparent; border-radius:6px;
@@ -3693,7 +3698,7 @@ function scWizRender(){
       +SC_CRIT.map((k,ci)=>`<td><input class="sc-pin" id="scWizE_${ri}_${ci}" value="${escapeHtml(((SCWIZ.ev[nm]||{})[k])||'')}" placeholder="기존 대비"></td>`).join('')
       +'</tr>').join('');
     h=`<p class="sc-wh">기존과 견줘 적으세요. <b>안 본 항목은 비워 두세요</b> — 빈칸은 비교표에도 빈칸으로 갑니다.</p>
-      <div class="sc-wrap"><table class="sc-tb sc-ptb"><thead><tr><th>후보</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+      <div class="sc-wrap"><table class="sc-tb sc-etb"><thead><tr><th>후보</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   box.innerHTML=h;
 
