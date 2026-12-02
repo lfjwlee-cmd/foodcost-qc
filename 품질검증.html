@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261118041407">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202023229">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -437,6 +437,40 @@ tailwind.config = { theme: { extend: {
   /* 샘플 요청 — 접히는 묶음 */
   .req-grp{ cursor:pointer; display:flex; align-items:center; gap:7px; }
   .req-grp:hover{ background:var(--field); }
+
+  /* 원료 검증 — 테스트 방법 · 따라가기 */
+  .sc-proto .sc-rule{ font-size:12.5px; color:#7c4a20; background:#fdf6ec; border-left:4px solid #e0a458;
+                      border-radius:8px; padding:9px 11px; line-height:1.6; margin-bottom:10px; }
+  .sc-rule b{ color:#8a4b12; }
+  .sc-pbar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .sc-pbar input[type=number]{ width:74px; border:1.5px solid var(--line); border-radius:8px;
+                               padding:6px 8px; font-size:13px; font-weight:700; }
+  .sc-pnote{ font-size:11.5px; color:var(--faint); }
+  .sc-ptb td,.sc-ptb th{ padding:5px 8px; }
+  .sc-ptb .num,.sc-ptb td.sc-pcal{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sc-ptb td.sc-pcal{ font-weight:800; color:#2b2823; background:#faf9f7; }
+  .sc-pin{ width:100%; min-width:62px; border:1px solid transparent; border-radius:6px;
+           padding:4px 6px; font-size:12.5px; background:transparent; }
+  .sc-pin:hover{ border-color:var(--line); } .sc-pin:focus{ border-color:var(--accent); outline:none; background:#fff; }
+  .sc-pin.num{ text-align:right; font-variant-numeric:tabular-nums; }
+  .sc-wzwin{ background:#f4f2ee; border-radius:16px; width:100%; max-width:720px;
+             max-height:88vh; display:flex; flex-direction:column; overflow:hidden; }
+  .sc-wzhd{ display:flex; align-items:center; justify-content:space-between; padding:15px 17px 11px; }
+  .sc-wzhd h2{ font-size:16px; font-weight:800; color:#2b2823; }
+  .sc-wzhd button{ background:none; border:none; font-size:18px; cursor:pointer; color:var(--faint); }
+  .sc-wzsteps{ display:flex; gap:6px; padding:0 17px 11px; flex-wrap:wrap; }
+  .sc-wz{ flex:1 1 120px; font-size:11.5px; font-weight:700; color:var(--faint); background:#e9e6e0;
+          border:none; border-radius:8px; padding:7px 6px; cursor:pointer; white-space:nowrap; }
+  .sc-wz.done{ color:#2f8f5b; background:#e6f2ea; }
+  .sc-wz.on{ color:#fff; background:var(--accent); }
+  .sc-wzbody{ padding:0 17px 14px; overflow:auto; flex:1; }
+  .sc-wh{ font-size:12.5px; color:var(--muted); line-height:1.65; margin-bottom:10px; }
+  .sc-wck{ display:flex; flex-direction:column; gap:7px; margin-top:11px; }
+  .sc-wck label{ display:flex; align-items:flex-start; gap:8px; font-size:12.5px;
+                 color:#3a3630; background:#fff; border:1px solid var(--line);
+                 border-radius:9px; padding:9px 11px; cursor:pointer; line-height:1.5; }
+  .sc-wck input{ margin-top:2px; flex:0 0 auto; width:15px; height:15px; accent-color:#2f8f5b; }
+  .sc-wzfoot{ display:flex; gap:8px; padding:12px 17px 15px; border-top:1px solid var(--line); background:#efece7; }
   @media print{
     @page{ size:A4; margin:10mm; }
     .no-print, #viewBanner{ display:none !important; }
@@ -3514,6 +3548,177 @@ function quickPrint(st, rec){
 let SCRS=[], SCSEL=null, SCRND=0, SCDIRTY={}, scSaveT=null;
 const SC_CRIT=['빛깔','맵기','맛','입자감(식감)','향(풋내)'];
 
+/* ── 테스트 방법 ──
+   배합과 원칙을 묶음에 같이 저장한다. 결과만 적어 두면 다음 사람이
+   다른 배합으로 돌리고, 그러면 회차끼리 비교가 성립하지 않는다.
+   기본값은 1차 스크린(분말) 배합 — 묶음마다 고쳐 쓸 수 있다. */
+const SC_PROTO={
+  title:'1차 스크린 (분말)',
+  unit:'g',
+  rows:[{k:'콩나물',v:'225'},{k:'분말',v:'35'},{k:'분말 푸는 물',v:'100'},
+        {k:'전분',v:'10'},{k:'전분물 만드는 물',v:'40'}],
+  rule:'테스트마다 기존을 반드시 같이 조리한다. 기존 베이스가 같은 시간에 나와야 비교가 성립한다.'
+};
+function scProto(){
+  const g=scCur(); if(!g) return null;
+  if(!g.st.proto) g.st.proto=JSON.parse(JSON.stringify(SC_PROTO));
+  return g.st.proto;
+}
+function scProtoSet(f,val){ const p=scProto(); if(!p)return; p[f]=val; scTouch(); }
+function scProtoRow(i,f,val){
+  const p=scProto(); if(!p||!p.rows[i])return;
+  p.rows[i][f]=val; scTouch();
+  if(f==='v'){ const td=document.querySelector('#scProtoTb tr[data-pr="'+i+'"] [data-pv]');
+               if(td) td.setAttribute('data-pv', val); scProtoCalc(); }
+}
+function scProtoAdd(){ const p=scProto(); if(!p)return; p.rows.push({k:'',v:''}); renderScRound(); scTouch(); }
+function scProtoDel(i){ const p=scProto(); if(!p)return; p.rows.splice(i,1); renderScRound(); scTouch(); }
+function scProtoCalc(){
+  const el=document.getElementById('scProtoN'); if(!el) return;
+  const n=Math.max(1, parseInt(el.value,10)||1);
+  document.querySelectorAll('#scProtoTb [data-pv]').forEach(td=>{
+    const v=parseFloat(td.getAttribute('data-pv'));
+    td.textContent = isNaN(v) ? '-' : String(Math.round(v*n*10)/10);
+  });
+  const t=document.getElementById('scProtoNote');
+  if(t) t.textContent = n>1 ? (n+'구 = 기존 1 + 후보 '+(n-1)+'종') : '기존 1구만';
+  const h=document.getElementById('scProtoNh'); if(h) h.textContent=n+'구';
+}
+function scProtoCard(){
+  const p=scProto(); if(!p) return '';
+  const rows=p.rows.map((r,i)=>`<tr data-pr="${i}">`
+    +`<td><input class="sc-pin" value="${escapeHtml(r.k||'')}" placeholder="재료" onchange="scProtoRow(${i},'k',this.value)"></td>`
+    +`<td><input class="sc-pin num" value="${escapeHtml(r.v||'')}" placeholder="0" onchange="scProtoRow(${i},'v',this.value)"></td>`
+    +`<td class="sc-pcal" data-pv="${escapeHtml(r.v||'')}">-</td>`
+    +`<td class="sc-x"><button onclick="scProtoDel(${i})" title="이 줄 삭제">×</button></td></tr>`).join('');
+  return `<details class="bd-card sc-det sc-proto" open><summary>테스트 방법 — ${escapeHtml(p.title||'')}</summary>
+    <div class="sc-rule"><b>기존을 같이 조리합니다.</b> ${escapeHtml(p.rule||'')}</div>
+    <div class="sc-pbar">
+      <label class="sc-lb">이번에 올릴 구 수</label>
+      <input type="number" id="scProtoN" min="1" max="20" value="3" oninput="scProtoCalc()">
+      <span id="scProtoNote" class="sc-pnote"></span>
+      <button class="bd-btn pri" onclick="scWizOpen()" style="margin-left:auto"><i class="fa-solid fa-list-check mr-1"></i>테스트 따라가기</button>
+    </div>
+    <div class="sc-wrap"><table class="sc-tb sc-ptb" id="scProtoTb"><thead><tr>
+      <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th id="scProtoNh">3구</th><th></th>
+    </tr></thead><tbody>${rows}</tbody></table></div>
+    <div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd()">+ 재료 추가</button>
+      <span style="font-size:11px;color:var(--faint);margin-left:8px">배합은 이 묶음에 저장됩니다 — 회차마다 다시 적지 않아도 됩니다</span></div>
+  </details>`;
+}
+
+/* ── 테스트 따라가기 ──
+   순서대로 밟게 한다. 핵심은 2·3단계다 — 기존을 같이 올리지 않으면
+   그날 결과는 다음 회차와 견줄 수 없고, 비교표에 넣어도 뜻이 없다. */
+let SCWIZ=null;
+const SC_COOK=['기존과 후보를 같은 불·같은 냄비 조건으로 동시에 올렸다',
+               '기존과 후보가 같은 시간에 완성돼 나왔다',
+               '같은 그릇·같은 온도에서 맛봤다'];
+function scWizOpen(){
+  const r=scRound();
+  if(!r){ toast('회차를 먼저 고르세요'); return; }
+  const its=r.items||[], last=its[its.length-1]||{};
+  const n=Math.max(1,parseInt((document.getElementById('scProtoN')||{}).value,10)||3);
+  SCWIZ={step:1, cat:last.cat||'', names:[], chk:{}, cook:{}, ev:{}, guess:n-1};
+  document.getElementById('scWiz').style.display='flex';
+  scWizRender();
+}
+function scWizClose(){ const w=document.getElementById('scWiz'); if(w) w.style.display='none'; SCWIZ=null; }
+function scWizGo(n){
+  if(!SCWIZ) return;
+  // 뒤로 갈 때도 적어 둔 값은 거둔다. 앞으로 갈 때만 빠진 걸 막는다.
+  if(!scWizTake(n>SCWIZ.step)) return;
+  SCWIZ.step=Math.min(4,Math.max(1,n)); scWizRender();
+}
+/* 화면을 떠나기 전에 적어 둔 값을 거둔다. 안 거두면 뒤로 갔다 오면 사라진다. */
+function scWizTake(strict){
+  if(!SCWIZ) return false;
+  if(SCWIZ.step===1){
+    const c=document.getElementById('scWizCat'); if(c) SCWIZ.cat=c.value||'';
+    const t=document.getElementById('scWizNames');
+    if(t) SCWIZ.names=String(t.value||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    if(strict && !SCWIZ.names.length){ toast('후보를 한 줄에 하나씩 적어 주세요'); return false; }
+  }
+  if(SCWIZ.step===4){
+    SCWIZ.names.forEach((nm,ri)=>{
+      SCWIZ.ev[nm]=SCWIZ.ev[nm]||{};
+      SC_CRIT.forEach((k,ci)=>{
+        const el=document.getElementById('scWizE_'+ri+'_'+ci);
+        if(el) SCWIZ.ev[nm][k]=el.value.trim();
+      });
+    });
+  }
+  return true;
+}
+function scWizChk(kind,i,on){ if(!SCWIZ) return; (kind==='m'?SCWIZ.chk:SCWIZ.cook)[i]=!!on; scWizRender(); }
+function scWizRender(){
+  const box=document.getElementById('scWizBody'); if(!box||!SCWIZ) return;
+  const p=scProto()||SC_PROTO, st=SCWIZ.step;
+  const n=SCWIZ.names.length ? SCWIZ.names.length+1 : (SCWIZ.guess+1);
+  const titles=['오늘 올릴 후보','계량','조리','평가 적기'];
+  document.getElementById('scWizSteps').innerHTML=titles.map((t,i)=>
+    `<button class="sc-wz${st===i+1?' on':''}${st>i+1?' done':''}" onclick="scWizGo(${i+1})">${i+1}. ${t}</button>`).join('');
+
+  let h='';
+  if(st===1){
+    h=`<p class="sc-wh">후보 이름을 <b>한 줄에 하나씩</b> 적으세요. 기존은 자동으로 한 구 더 잡습니다.</p>
+      <label class="sc-lb">구분</label>
+      <input class="fld fld-sm" id="scWizCat" value="${escapeHtml(SCWIZ.cat||'')}" placeholder="예: 조미분말, 고춧가루" style="width:100%;margin-bottom:10px">
+      <label class="sc-lb">후보</label>
+      <textarea id="scWizNames" class="fld" rows="6" style="width:100%;font-size:13px;line-height:1.7"
+        placeholder="담세원 a (6:4)
+담세원 b (100)">${escapeHtml(SCWIZ.names.join('\n'))}</textarea>`;
+  }
+  if(st===2){
+    const rows=p.rows.map(r=>{
+      const v=parseFloat(r.v);
+      return `<tr><td>${escapeHtml(r.k||'')}</td><td class="num">${escapeHtml(r.v||'-')}</td>`
+        +`<td class="num"><b>${isNaN(v)?'-':Math.round(v*n*10)/10}</b></td></tr>`;
+    }).join('');
+    h=`<p class="sc-wh">후보 ${SCWIZ.names.length}종 + 기존 1 = <b>${n}구</b> 분량입니다.</p>
+      <table class="sc-tb sc-ptb"><thead><tr><th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th>${n}구</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <div class="sc-wck">${p.rows.map((r,i)=>
+        `<label><input type="checkbox" ${SCWIZ.chk[i]?'checked':''} onchange="scWizChk('m',${i},this.checked)"> ${escapeHtml(r.k||'')} 계량 완료</label>`).join('')}</div>`;
+  }
+  if(st===3){
+    h=`<div class="sc-rule"><b>여기가 제일 중요합니다.</b> ${escapeHtml(p.rule||'')}</div>
+      <div class="sc-wck">${SC_COOK.map((t,i)=>
+        `<label><input type="checkbox" ${SCWIZ.cook[i]?'checked':''} onchange="scWizChk('c',${i},this.checked)"> ${escapeHtml(t)}</label>`).join('')}</div>
+      <p class="sc-wh" style="margin-top:10px">하나라도 어긋났으면 그 날 결과는 다른 회차와 견주지 마세요 — 비교표에 넣으면 숫자가 거짓말을 합니다.</p>`;
+  }
+  if(st===4){
+    const head=SC_CRIT.map(k=>`<th>${escapeHtml(k)}</th>`).join('');
+    const rows=SCWIZ.names.map((nm,ri)=>`<tr><td class="sc-nm">${escapeHtml(nm)}</td>`
+      +SC_CRIT.map((k,ci)=>`<td><input class="sc-pin" id="scWizE_${ri}_${ci}" value="${escapeHtml(((SCWIZ.ev[nm]||{})[k])||'')}" placeholder="기존 대비"></td>`).join('')
+      +'</tr>').join('');
+    h=`<p class="sc-wh">기존과 견줘 적으세요. <b>안 본 항목은 비워 두세요</b> — 빈칸은 비교표에도 빈칸으로 갑니다.</p>
+      <div class="sc-wrap"><table class="sc-tb sc-ptb"><thead><tr><th>후보</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  box.innerHTML=h;
+
+  const f=document.getElementById('scWizFoot');
+  f.innerHTML = (st>1?`<button class="bd-btn" onclick="scWizGo(${st-1})">← 뒤로</button>`:'')
+    + (st<4 ? `<button class="bd-btn pri" style="margin-left:auto" onclick="scWizGo(${st+1})">다음 →</button>`
+            : `<button class="bd-btn pri" style="margin-left:auto" onclick="scWizDone()">비교표에 넣기</button>`);
+}
+function scWizDone(){
+  const r=scRound(); if(!r||!SCWIZ) return;
+  if(!scWizTake(true)) return;
+  const cat=SCWIZ.cat||'', names=SCWIZ.names.slice();
+  r.items=r.items||[];
+  names.forEach(nm=>{
+    // 같은 구분은 붙여 둔다 — 떨어지면 비교표의 구분 칸(rowspan)이 어긋난다
+    let at=-1; r.items.forEach((x,i)=>{ if((x.cat||'')===cat) at=i; });
+    const no=r.items.filter(x=>(x.cat||'')===cat).length+1;
+    const v={}; SC_CRIT.forEach(k=>{ const t=String(((SCWIZ.ev[nm]||{})[k])||'').trim(); if(t) v[k]=t; });
+    r.items.splice(at<0?r.items.length:at+1, 0,
+      {cat:cat, no:String(no), name:nm, v:v, st:(r.stages||[]).map(()=>''), final:''});
+  });
+  scWizClose(); renderScRound(); scTouch();
+  toast(names.length+'종을 비교표에 넣었습니다 — 판정은 표에서 적으세요');
+}
+
 // 같은 후보/업체가 여러 회차에 나오는지 본다. 결과가 뒤집힌 건(제외 → 확정) 특히 중요하다.
 function scMaker(n){ return String(n||'').replace(/\s*(\d+\s*번|[A-Z]|\d+)$/,'').trim() || String(n||''); }
 function scDupMap(){
@@ -3654,6 +3859,8 @@ function renderScRound(){
       ${r.src?`<p style="font-size:11px;color:var(--faint);margin-top:7px">원본 파일 — ${escapeHtml(r.src)}</p>`:''}
     </div>
 
+    ${scProtoCard()}
+
     ${pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:''}
 
     ${(()=>{ const {byName}=scDupMap();
@@ -3686,7 +3893,7 @@ function renderScRound(){
       </div>
       <p id="scSaveMsg" style="font-size:11.5px;color:var(--faint);margin-top:8px"></p>
     </div>`;
-  scBind();
+  scBind(); scProtoCalc();
 }
 
 /* ── 전체 보기 ──
@@ -3989,8 +4196,9 @@ function scAddItem(){
   const last=r.items[r.items.length-1]||{};
   const cat=last.cat||'';
   const sameCat=r.items.filter(x=>x.cat===cat).length;
-  const v={}; SC_CRIT.forEach(k=>v[k]='기존과 동일');
-  r.items.push({cat:cat, no:String(sameCat+1), name:'', v:v, st:(r.stages||[]).map(()=>''), final:''});
+  // 빈 칸으로 시작한다. 아무도 안 본 평가가 '기존과 동일' 로 미리 들어가 있으면
+  // 표를 믿을 수 없다 — 실제로 빈 후보가 전 항목 '기존과 동일' 로 저장된 적이 있다.
+  r.items.push({cat:cat, no:String(sameCat+1), name:'', v:{}, st:(r.stages||[]).map(()=>''), final:''});
   renderScRound(); scTouch();
   const t=document.querySelector('#scTable tbody tr:last-child .sc-nm'); if(t) t.focus();
 }
@@ -4783,6 +4991,17 @@ function injectShell(){
     <p style="font-size:12px;color:#6f6b64;margin-bottom:10px">저장된 제품을 고르면 <b>제조회사·원산지·규격·사진</b>이 '기존' 열로 채워집니다.</p>
     <div id="blBody"></div></div>`;
   document.body.appendChild(bl);
+
+  const wz=document.createElement('div'); wz.id='scWiz';
+  wz.style.cssText='display:none;position:fixed;inset:0;z-index:86;background:#1d1b18cc;align-items:center;justify-content:center;padding:16px';
+  wz.innerHTML=`<div class="sc-wzwin">
+    <div class="sc-wzhd"><h2>테스트 따라가기</h2>
+      <button onclick="scWizClose()" title="닫기">✕</button></div>
+    <div class="sc-wzsteps" id="scWizSteps"></div>
+    <div class="sc-wzbody" id="scWizBody"></div>
+    <div class="sc-wzfoot" id="scWizFoot"></div>
+  </div>`;
+  document.body.appendChild(wz);
 
   const bar=document.createElement('div'); bar.id='edBar'; bar.className='no-print'; bar.style.cssText='display:none;position:fixed;top:0;left:0;right:0;z-index:45;background:#2b2823;color:#fff;padding:8px 12px;align-items:center;justify-content:space-between;gap:8px';
   bar.innerHTML=`<div style="display:flex;align-items:center;gap:6px;min-width:0"><button onclick="showList()" style="background:#403c36;color:#fff;border:none;border-radius:8px;padding:7px 10px;font-weight:700;font-size:13px;cursor:pointer"><i class="fa-solid fa-arrow-left"></i></button>
