@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202081501">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202081816">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -461,6 +461,7 @@ tailwind.config = { theme: { extend: {
   .sc-ph{ background:#f7f4ef; font-weight:800; color:#8a4b12; width:104px;
           font-size:12px; line-height:1.4; vertical-align:top; }
   tr.sc-phtop td{ border-top:2px solid var(--line-strong) !important; }
+  .sc-lgs{ display:block; font-weight:700; font-size:10.5px; color:#8a4b12; margin-top:2px; }
   .sc-ltb{ min-width:560px; }
   .sc-ltb th.on,.sc-ltb td.on{ background:#fdf3ee; }
   .sc-ltb th.on{ color:#a8452c; }
@@ -4441,21 +4442,36 @@ function scAllRounds(){
 function scShort(v){ v=String(v||'').trim(); return v||'·'; }
 
 /* 집계는 여기 한 군데서만 한다. 화면과 인쇄가 따로 세면 언젠가 숫자가 어긋난다. */
+/* 흐름표의 열. 한 회차 안에 단계가 있으면 단계마다 한 칸이다 —
+   회차로만 묶으면 같은 후보의 1차 스크린 판정이 완조리 판정에 덮여 조용히 사라진다. */
+function scLegs(rs){
+  rs=rs||scAllRounds();
+  const out=[];
+  rs.forEach(r=>{
+    const ps=scPhases(r), d=r.date||'';
+    if(ps.length) ps.forEach(p=>out.push({r:r, ph:p, key:d+'\u0001'+p, lab:d, sub:p}));
+    else out.push({r:r, ph:null, key:d, lab:d, sub:''});
+  });
+  return out;
+}
 function scAgg(){
-  const g=scCur(), rs=scAllRounds();
+  const g=scCur(), rs=scAllRounds(), legs=scLegs(rs);
   const order=[], map={};
-  rs.forEach(r=>(r.items||[]).forEach(it=>{
+  legs.forEach(L=>((L.r.items)||[]).forEach(it=>{
+    if(L.ph!==null && String(it.ph||'')!==L.ph) return;
+    if(L.ph===null && String(it.ph||'')!=='') return;
     const k=(it.name||'').trim()||'(이름 없음)';
-    if(!map[k]){ map[k]={name:k, cat:it.cat||'', by:{}, last:''}; order.push(k); }
-    map[k].by[r.date||'']=it;
-    if(String(it.final||'').trim()) map[k].last=it.final;   // 날짜순이라 마지막이 최신
+    if(!map[k]){ map[k]={name:k, cat:it.cat||'', by:{}, rounds:{}, last:''}; order.push(k); }
+    map[k].by[L.key]=it;
+    map[k].rounds[L.r.date||'']=1;
+    if(String(it.final||'').trim()) map[k].last=it.final;   // 날짜·단계순이라 마지막이 최신
   }));
   order.sort((a,b)=>String(map[a].cat||'').localeCompare(String(map[b].cat||'')));
   const totIt=rs.reduce((a,r)=>a+(r.items||[]).length,0);
   const passN=order.filter(k=>scPass(map[k].last));
   const dropN=order.filter(k=>scDrop(map[k].last));
   const noneN=order.filter(k=>!scPass(map[k].last) && !scDrop(map[k].last));
-  const repeat=order.filter(k=>Object.keys(map[k].by).length>1);
+  const repeat=order.filter(k=>Object.keys(map[k].rounds).length>1);   // 재시험은 회차 기준 — 한 회차 안 두 단계는 재시험이 아니다
   const flips=order.filter(k=>{
     const vs=Object.keys(map[k].by).map(d=>map[k].by[d].final||'');
     return vs.length>1 && vs.some(scPass) && vs.some(scDrop);
@@ -4469,7 +4485,7 @@ function scAgg(){
     pass:(r.items||[]).filter(it=>scPass(it.final)).length,
     drop:(r.items||[]).filter(it=>scDrop(it.final)).length
   }));
-  return {g:g, rs:rs, order:order, map:map, totIt:totIt, uniq:order.length,
+  return {g:g, rs:rs, legs:legs, order:order, map:map, totIt:totIt, uniq:order.length,
           passN:passN, dropN:dropN, noneN:noneN, repeat:repeat, flips:flips,
           d0:d0, d1:d1, span:span, per:per};
 }
@@ -4506,8 +4522,8 @@ function renderScAll(){
     frows+=`<tr${flips.includes(k)?' class="fl"':''}>`
       +(first?`<td class="sc-cat" rowspan="${span}">${escapeHtml(m.cat||'-')}</td>`:'')
       +`<td class="sc-nm">${escapeHtml(m.name)}${flips.includes(k)?'<span class="sc-dup flip">결과 뒤집힘</span>':''}</td>`
-      +rs.map(r=>{
-        const it=m.by[r.date||''];
+      +A.legs.map(L=>{
+        const it=m.by[L.key];
         if(!it) return '<td class="sc-j" style="color:var(--faint);text-align:center">·</td>';
         return `<td class="sc-j" style="color:${scColor(it.final)}">${escapeHtml(scShort(it.final))}</td>`;
       }).join('')
@@ -4578,7 +4594,7 @@ function renderScAll(){
         <span style="font-weight:600;color:var(--line-strong)">한 줄이 한 후보 — 회차를 거치며 어떻게 갈렸는지</span></div>
       <div class="sc-wrap"><table class="sc-tb sc-flow"><thead><tr>
         <th>구분</th><th>후보</th>
-        ${rs.map(r=>`<th>${escapeHtml(r.date||'날짜 없음')}</th>`).join('')}
+        ${A.legs.map(L=>`<th>${escapeHtml(L.lab||'날짜 없음')}${L.sub?`<span class="sc-lgs">${escapeHtml(L.sub)}</span>`:''}</th>`).join('')}
         <th>최근 결과</th></tr></thead><tbody>${frows}</tbody></table></div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px">
         <button class="bd-btn pri" onclick="scPrintAll()">전체 인쇄 · PDF</button>
@@ -4599,7 +4615,7 @@ function scPrintAll(){
     const span=order.filter(x=>map[x].cat===m.cat).length;
     frows+='<tr>'+(first?`<td rowspan="${span}" class="ct">${escapeHtml(m.cat||'-')}</td>`:'')
       +`<td class="nm">${escapeHtml(m.name)}</td>`
-      +rs.map(r=>{ const it=m.by[r.date||'']; return `<td>${it?escapeHtml(it.final||''):'·'}</td>`; }).join('')
+      +A.legs.map(L=>{ const it=m.by[L.key]; return `<td>${it?escapeHtml(it.final||''):'·'}</td>`; }).join('')
       +`<td class="fn">${escapeHtml(m.last||'')}</td></tr>`;
   });
   const secs=rs.map(r=>{
@@ -4672,7 +4688,7 @@ function scPrintAll(){
   </tbody></table>
   <h2>후보 흐름 — 회차별 판정</h2>
   <table><thead><tr><th>구분</th><th>후보</th>
-  ${rs.map(r=>'<th>'+escapeHtml(r.date||'')+'</th>').join('')}
+  ${A.legs.map(L=>'<th>'+escapeHtml(L.lab||'')+(L.sub?'<br>'+escapeHtml(L.sub):'')+'</th>').join('')}
   <th>최근 결과</th></tr></thead><tbody>${frows}</tbody></table>
   ${secs}
   </body></html>`);
@@ -4846,27 +4862,30 @@ function scLink(r){
   const rs=(g.st.rounds||[]).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   if(rs.length<2) return null;
   const key=it=>String(it.name||'').trim();
+  const legs=scLegs(rs);
   const rows=[], seen={};
   (r.items||[]).forEach(src=>{
     const nm=key(src); if(!nm||seen[nm]) return; seen[nm]=1;
     const by={}; let other=0;
-    rs.forEach(x=>{
-      const it=(x.items||[]).find(i=>key(i)===nm);
-      if(it){ by[x.date||'']=it.final||''; if(x!==r) other++; }
+    legs.forEach(L=>{
+      const it=((L.r.items)||[]).filter(i=>L.ph===null?String(i.ph||'')==='':String(i.ph||'')===L.ph)
+                                .find(i=>key(i)===nm);
+      if(it){ by[L.key]=it.final||''; if(L.r!==r) other++; }
     });
     if(other) rows.push({name:nm, cat:src.cat||'', by:by});
   });
   if(!rows.length) return null;
-  const dates=rs.map(x=>x.date||'').filter(d=>rows.some(w=>w.by[d]!==undefined));
-  return {dates:dates, rows:rows, cur:(r.date||'')};
+  const cols=legs.filter(L=>rows.some(w=>w.by[L.key]!==undefined));
+  return {cols:cols, rows:rows, cur:r};
 }
 function scLinkCard(r){
   const L=scLink(r); if(!L) return '';
-  const head=L.dates.map(d=>`<th${d===L.cur?' class="on"':''}>${escapeHtml(d)}${d===L.cur?' · 이 회차':''}</th>`).join('');
+  const on=c=>(c.r===L.cur)?' class="on"':'';
+  const head=L.cols.map(c=>`<th${on(c)}>${escapeHtml(c.lab)}${c.sub?`<span class="sc-lgs">${escapeHtml(c.sub)}</span>`:''}</th>`).join('');
   const body=L.rows.map(w=>`<tr><td class="sc-cat">${escapeHtml(w.cat||'-')}</td><td class="sc-nm">${escapeHtml(w.name)}</td>`
-    +L.dates.map(d=>{ const v=w.by[d];
-        return v===undefined ? `<td${d===L.cur?' class="on"':''} style="color:var(--faint)">·</td>`
-                             : `<td${d===L.cur?' class="on"':''} style="color:${scColor(v)}">${escapeHtml(v||'-')}</td>`; }).join('')
+    +L.cols.map(c=>{ const v=w.by[c.key];
+        return v===undefined ? `<td${on(c)} style="color:var(--faint)">·</td>`
+                             : `<td${on(c)} style="color:${scColor(v)}">${escapeHtml(v||'-')}</td>`; }).join('')
     +'</tr>').join('');
   return `<details class="bd-card sc-det sc-link" open><summary>회차 잇기 — ${L.rows.length}종이 다른 회차에도 올랐습니다</summary>
     <div class="sc-wrap"><table class="sc-tb sc-ltb"><thead><tr><th>구분</th><th>후보</th>${head}</tr></thead><tbody>${body}</tbody></table></div>
@@ -4875,9 +4894,9 @@ function scLinkCard(r){
 }
 function scLinkBlock(r){
   const L=scLink(r); if(!L) return '';
-  const head=L.dates.map(d=>'<th>'+escapeHtml(d)+(d===L.cur?' · 이 회차':'')+'</th>').join('');
+  const head=L.cols.map(c=>'<th>'+escapeHtml(c.lab)+(c.sub?'<br>'+escapeHtml(c.sub):'')+'</th>').join('');
   const body=L.rows.map(w=>'<tr><td class="ct">'+escapeHtml(w.cat||'-')+'</td><td class="nm">'+escapeHtml(w.name)+'</td>'
-    +L.dates.map(d=>{ const v=w.by[d]; return '<td>'+(v===undefined?'·':escapeHtml(v||'-'))+'</td>'; }).join('')+'</tr>').join('');
+    +L.cols.map(c=>{ const v=w.by[c.key]; return '<td>'+(v===undefined?'·':escapeHtml(v||'-'))+'</td>'; }).join('')+'</tr>').join('');
   return '<h2>회차 잇기 — 이 회차 후보가 다른 회차에서 받은 판정</h2>'
     +'<table><thead><tr><th>구분</th><th>후보</th>'+head+'</tr></thead><tbody>'+body+'</tbody></table>';
 }
