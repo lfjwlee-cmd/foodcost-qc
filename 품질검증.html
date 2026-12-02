@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202082126">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202235507">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3983,11 +3983,11 @@ function scIngCard(r){
    다른 배합으로 돌리고, 그러면 회차끼리 비교가 성립하지 않는다.
    기본값은 1차 스크린(분말) 배합 — 묶음마다 고쳐 쓸 수 있다. */
 const SC_PROTO={
-  title:'1차 스크린 (분말)',
+  title:'1차 스크린 (아구 제외)',
   unit:'g',
   rows:[{k:'콩나물',v:'225'},{k:'분말',v:'35'},{k:'분말 푸는 물',v:'100'},
         {k:'전분',v:'10'},{k:'전분물 만드는 물',v:'40'}],
-  rule:'테스트마다 기존을 반드시 같이 조리한다. 기존 베이스가 같은 시간에 나와야 비교가 성립한다. 마늘·대파·향미유를 뺀 조건이라 후보끼리 상대 비교용이다.'
+  rule:'콩나물 베이스 — 아구·마늘·대파·향미유를 빼고 분말만 견준다. 테스트마다 기존을 반드시 같이 조리한다. 기존 베이스가 같은 시간에 나와야 비교가 성립한다. 후보를 좁히는 용도이고 최종 판단은 완조리에서 한다.'
 };
 /* 완조리 틀은 수치를 비워 둔다. 매장 조리법은 묶음마다 다르고,
    모르는 숫자를 미리 채워 두면 그게 기준인 줄 알고 그대로 돌린다. */
@@ -4808,7 +4808,7 @@ function scAddRound(){
   const prev=g.st.rounds[g.st.rounds.length-1];
   g.st.rounds.push({
     date:isoDate(), title:'', head:(prev&&prev.head)||'메뉴개발팀 이종욱',
-    stages:(prev&&prev.stages&&prev.stages.length)?prev.stages.slice():['1차 판정','2차 판정'],
+    stages:(prev&&prev.stages&&prev.stages.length)?prev.stages.slice():['조리 순번'],
     items:[], concl:[], flow:[]
   });
   // 배합 묶음이면 재료 칸을 이어받는다. 안 넘기면 새 회차가 업체 스크린 표로 열린다.
