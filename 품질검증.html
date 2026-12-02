@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202081816">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202082126">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4262,6 +4262,8 @@ function scDupMap(){
   }));
   return {byName, byMaker};
 }
+// 같은 회차 안의 두 단계는 '다시 시험' 이 아니다 — 날짜 수로 센다
+function scNd(list){ const d={}; (list||[]).forEach(x=>{ d[x.date||'']=1; }); return Object.keys(d).length; }
 // 회차가 다른데 결과가 갈리면 true
 function scFlip(list){
   const by={}; list.forEach(x=>{ by[x.date]=by[x.date]||[]; by[x.date].push(scPass(x.final)); });
@@ -4341,7 +4343,7 @@ function scChip(it, curDate){
   if(same.length){
     const flip=scFlip(byName[it.name]||[]);
     const tip=(byName[it.name]||[]).map(x=>x.date+' — '+(x.final||'-')).join(' / ');
-    return `<span class="sc-dup${flip?' flip':''}" title="${escapeHtml(tip)}">${flip?'결과 뒤집힘':'재시험'} ${(byName[it.name]||[]).length}회</span>`;
+    return `<span class="sc-dup${flip?' flip':''}" title="${escapeHtml(tip)}">${flip?'결과 뒤집힘':'재시험'} ${scNd(byName[it.name])}회</span>`;
   }
   const mk=scMaker(it.name);
   const other=(byMaker[mk]||[]).filter(x=>x.date!==curDate);
@@ -4399,8 +4401,8 @@ function renderScRound(){
     ${pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:''}
 
     ${(()=>{ const {byName}=scDupMap();
-      const flips=Object.keys(byName).filter(k=>byName[k].length>1 && scFlip(byName[k]));
-      const reps =Object.keys(byName).filter(k=>byName[k].length>1 && !scFlip(byName[k]));
+      const flips=Object.keys(byName).filter(k=>scNd(byName[k])>1 && scFlip(byName[k]));
+      const reps =Object.keys(byName).filter(k=>scNd(byName[k])>1 && !scFlip(byName[k]));
       if(!flips.length && !reps.length) return '';
       return `<div class="bd-card sc-dupband">
         ${flips.length?`<div><b>회차마다 결과가 갈린 후보 ${flips.length}종</b> — ${flips.map(k=>escapeHtml(k)+' ('+byName[k].map(x=>x.date.slice(5)+' '+(x.final||'-')).join(' → ')+')').join(' · ')}</div>`:''}
