@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202075921">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202080611">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -458,6 +458,10 @@ tailwind.config = { theme: { extend: {
   .sc-ptb th:not(:first-child),.sc-ptb td:not(:first-child){ width:90px; }
   .sc-ptb td.sc-x,.sc-ptb th:last-child{ width:28px; }
   .sc-etb{ min-width:580px; }
+  .sc-ltb{ min-width:560px; }
+  .sc-ltb th.on,.sc-ltb td.on{ background:#fdf3ee; }
+  .sc-ltb th.on{ color:#a8452c; }
+  .sc-lnote{ font-size:11.5px; color:var(--faint); margin-top:8px; }
   .sc-etb th:first-child,.sc-etb td:first-child{ width:132px; }
   .sc-ptb .num,.sc-ptb td.sc-pcal{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .sc-ptb td.sc-pcal{ font-weight:800; color:#2b2823; background:#faf9f7; }
@@ -4349,7 +4353,8 @@ function renderScRound(){
         <button class="bd-btn" onclick="scDelRound()" style="margin-left:auto;color:var(--bad)">이 회차 삭제</button>
       </div>
       <p id="scSaveMsg" style="font-size:11.5px;color:var(--faint);margin-top:8px"></p>
-    </div>`;
+    </div>
+    ${scLinkCard(r)}`;
   scBind(); scProtoCalc();
 }
 
@@ -4739,6 +4744,50 @@ const SC_BLEND_PROTO={
   rule:'삶은 물에 배합을 풀어 약 10초 끓인 뒤 콩나물과 버무린다. 마늘·대파·향미유·아구를 뺀 조건이라 배합끼리 상대 비교용이다 — 최종 판단은 1인 완조리에서 한다. 약한 것부터 시식하고 하나 먹을 때마다 물로 입을 헹군다.'
 };
 
+/* ── 회차 잇기 ──
+   1차 스크린에서 올린 후보가 2차 완조리에서 어떻게 됐는지는 회차 하나만 봐서는 안 보인다.
+   판정 문구("2차 테스트 진행")로 짐작하지 않는다 — 같은 이름으로 다른 회차에도 오른 후보만 센다. */
+function scLink(r){
+  const g=scCur(); if(!g||!r) return null;
+  const rs=(g.st.rounds||[]).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  if(rs.length<2) return null;
+  const key=it=>String(it.name||'').trim();
+  const rows=[], seen={};
+  (r.items||[]).forEach(src=>{
+    const nm=key(src); if(!nm||seen[nm]) return; seen[nm]=1;
+    const by={}; let other=0;
+    rs.forEach(x=>{
+      const it=(x.items||[]).find(i=>key(i)===nm);
+      if(it){ by[x.date||'']=it.final||''; if(x!==r) other++; }
+    });
+    if(other) rows.push({name:nm, cat:src.cat||'', by:by});
+  });
+  if(!rows.length) return null;
+  const dates=rs.map(x=>x.date||'').filter(d=>rows.some(w=>w.by[d]!==undefined));
+  return {dates:dates, rows:rows, cur:(r.date||'')};
+}
+function scLinkCard(r){
+  const L=scLink(r); if(!L) return '';
+  const head=L.dates.map(d=>`<th${d===L.cur?' class="on"':''}>${escapeHtml(d)}${d===L.cur?' · 이 회차':''}</th>`).join('');
+  const body=L.rows.map(w=>`<tr><td class="sc-cat">${escapeHtml(w.cat||'-')}</td><td class="sc-nm">${escapeHtml(w.name)}</td>`
+    +L.dates.map(d=>{ const v=w.by[d];
+        return v===undefined ? `<td${d===L.cur?' class="on"':''} style="color:var(--faint)">·</td>`
+                             : `<td${d===L.cur?' class="on"':''} style="color:${scColor(v)}">${escapeHtml(v||'-')}</td>`; }).join('')
+    +'</tr>').join('');
+  return `<details class="bd-card sc-det sc-link" open><summary>회차 잇기 — ${L.rows.length}종이 다른 회차에도 올랐습니다</summary>
+    <div class="sc-wrap"><table class="sc-tb sc-ltb"><thead><tr><th>구분</th><th>후보</th>${head}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="sc-lnote">같은 이름으로 다시 오른 후보만 모았습니다 — 1차 스크린과 2차 완조리가 한 줄로 이어집니다</div>
+  </details>`;
+}
+function scLinkBlock(r){
+  const L=scLink(r); if(!L) return '';
+  const head=L.dates.map(d=>'<th>'+escapeHtml(d)+(d===L.cur?' · 이 회차':'')+'</th>').join('');
+  const body=L.rows.map(w=>'<tr><td class="ct">'+escapeHtml(w.cat||'-')+'</td><td class="nm">'+escapeHtml(w.name)+'</td>'
+    +L.dates.map(d=>{ const v=w.by[d]; return '<td>'+(v===undefined?'·':escapeHtml(v||'-'))+'</td>'; }).join('')+'</tr>').join('');
+  return '<h2>회차 잇기 — 이 회차 후보가 다른 회차에서 받은 판정</h2>'
+    +'<table><thead><tr><th>구분</th><th>후보</th>'+head+'</tr></thead><tbody>'+body+'</tbody></table>';
+}
+
 /* 조건 없는 결과표는 다음 사람이 재현하지 못한다 — 인쇄물에 방법을 같이 싣는다 */
 function scProtoBlock(r){
   const p=scProtoOf(r); if(!p) return '';
@@ -4793,6 +4842,7 @@ function scPrint(){
   ${scCrit(r).map(k=>'<th>'+escapeHtml(k)+'</th>').join('')}
   ${stages.map(s=>'<th>'+escapeHtml(s)+'</th>').join('')}
   <th>${scLbl(r).fin}</th></tr></thead><tbody>${body}</tbody></table>
+  ${scLinkBlock(r)}
   </body></html>`);
   w.document.close(); setTimeout(()=>{ try{ w.print(); }catch(e){} }, 400);
 }
