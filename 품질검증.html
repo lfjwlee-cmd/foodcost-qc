@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202080611">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261202081501">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -458,6 +458,9 @@ tailwind.config = { theme: { extend: {
   .sc-ptb th:not(:first-child),.sc-ptb td:not(:first-child){ width:90px; }
   .sc-ptb td.sc-x,.sc-ptb th:last-child{ width:28px; }
   .sc-etb{ min-width:580px; }
+  .sc-ph{ background:#f7f4ef; font-weight:800; color:#8a4b12; width:104px;
+          font-size:12px; line-height:1.4; vertical-align:top; }
+  tr.sc-phtop td{ border-top:2px solid var(--line-strong) !important; }
   .sc-ltb{ min-width:560px; }
   .sc-ltb th.on,.sc-ltb td.on{ background:#fdf3ee; }
   .sc-ltb th.on{ color:#a8452c; }
@@ -3994,70 +3997,139 @@ function scFullProto(blend){
     rule:'매장 조리법 그대로 간다. 기존을 나란히 올려 같은 시간에 완성한다. 스크린에서 통과한 것도 완조리에서 뒤집히므로 최종 판단은 여기서 한다.' };
 }
 function scProtoList(){ const b=scIsBlend(scRound()); return [ b?SC_BLEND_PROTO:SC_PROTO, scFullProto(b) ]; }
-/* 방법은 회차마다 다르다 — 1차는 콩나물 스크린, 2차는 완조리.
-   묶음에 하나만 두면 완조리 회차에 스크린 배합이 떠 있게 된다. */
-function scProto(){
-  const g=scCur(), r=scRound(); if(!g||!r) return null;
-  if(!r.proto) r.proto=JSON.parse(JSON.stringify(g.st.proto||scProtoList()[0]));  // 묶음에 있던 옛 배합을 물려받는다
-  return r.proto;
+
+/* ── 단계 ──
+   1차 스크린과 2차 완조리는 따로 굴릴 회차가 아니라 한 건의 두 단계다.
+   단계는 줄(it.ph)에 적히고, 방법은 단계 이름으로 찾는다(r.protoBy).
+   단계가 하나도 없으면 예전 그대로 — 회차 하나에 방법 하나(r.proto). */
+function scPhases(r){
+  if(r===undefined) r=scRound();
+  const out=[]; ((r&&r.items)||[]).forEach(it=>{ const p=String(it.ph||'').trim();
+    if(p && out.indexOf(p)<0) out.push(p); });
+  return out;
 }
-function scProtoOf(r){ const g=scCur(); return (r&&r.proto)||(g&&g.st.proto)||null; }   // 인쇄용 — SCRND 와 무관하게 읽는다
-function scProtoPreset(i){
+function scPhKey(pi){ const ps=scPhases(); return (pi>=0 && ps[pi]!==undefined) ? ps[pi] : null; }
+/* 이어진 같은 값끼리만 묶는다 — 단계가 갈리면 구분(rowspan)도 거기서 끊어야 한다.
+   전체 개수로 세면 1차와 2차의 '고춧가루' 가 한 칸으로 붙어 표가 어긋난다. */
+function scRuns(items){
+  const run=key=>{ const f=[], sp=[];
+    for(let i=0;i<items.length;i++){
+      if(i>0 && key(items[i])===key(items[i-1])){ f.push(false); sp.push(0); continue; }
+      let n=1; while(i+n<items.length && key(items[i+n])===key(items[i])) n++;
+      f.push(true); sp.push(n);
+    }
+    return {f:f, sp:sp}; };
+  return { ph:run(it=>String(it.ph||'')),
+           cat:run(it=>String(it.ph||'')+'\u0000'+String(it.cat||'')),
+           hasPh:items.some(it=>String(it.ph||'').trim()!=='') };
+}
+function scProtoAt(key){
+  const g=scCur(), r=scRound(); if(!g||!r) return null;
+  if(key===null||key===undefined){
+    if(!r.proto) r.proto=JSON.parse(JSON.stringify(g.st.proto||scProtoList()[0]));  // 묶음에 있던 옛 배합을 물려받는다
+    return r.proto;
+  }
+  r.protoBy=r.protoBy||{};
+  if(!r.protoBy[key]){
+    const hit=scProtoList().find(x=>x.title===key);
+    r.protoBy[key]=JSON.parse(JSON.stringify(hit||r.proto||scProtoList()[0]));
+    r.protoBy[key].title=key;
+  }
+  return r.protoBy[key];
+}
+function scProto(pi){ return scProtoAt(scPhKey(pi===undefined?-1:pi)); }
+/* 인쇄용 — SCRND 와 무관하게 읽는다 */
+function scProtosOf(r){
+  const g=scCur(), out=[];
+  const ps=[]; ((r&&r.items)||[]).forEach(it=>{ const p=String(it.ph||'').trim(); if(p&&ps.indexOf(p)<0) ps.push(p); });
+  if(ps.length){ ps.forEach(k=>{ const p=((r.protoBy||{})[k]); out.push(p||{title:k, unit:'g', rows:[], rule:''}); }); }
+  else { const p=(r&&r.proto)||(g&&g.st.proto); if(p) out.push(p); }
+  return out;
+}
+function scProtoPreset(pi,i){
   const r=scRound(), ls=scProtoList(), pr=ls[i]; if(!r) return;
   if(!pr){ renderScRound(); return; }
   if(!confirm(pr.title+' 틀로 바꿉니다. 지금 적어 둔 재료·수치는 사라집니다.')){ renderScRound(); return; }
-  r.proto=JSON.parse(JSON.stringify(pr)); renderScRound(); scTouch();
+  const key=scPhKey(pi), cp=JSON.parse(JSON.stringify(pr));
+  if(key===null){ r.proto=cp; }
+  else{
+    r.protoBy=r.protoBy||{}; delete r.protoBy[key]; r.protoBy[pr.title]=cp;
+    (r.items||[]).forEach(it=>{ if(String(it.ph||'')===key) it.ph=pr.title; });   // 단계 이름도 같이 간다
+  }
+  renderScRound(); scTouch();
 }
-function scProtoTitle(v){ const p=scProto(); if(!p)return; p.title=v; renderScRound(); scTouch(); }
-function scProtoSet(f,val){ const p=scProto(); if(!p)return; p[f]=val; scTouch(); }
-function scProtoRow(i,f,val){
-  const p=scProto(); if(!p||!p.rows[i])return;
+function scProtoTitle(pi,v){
+  const r=scRound(); if(!r) return;
+  const key=scPhKey(pi), nv=String(v||'').trim();
+  if(key===null){ const p=scProtoAt(null); if(p) p.title=v; renderScRound(); scTouch(); return; }
+  if(!nv || nv===key){ renderScRound(); return; }
+  r.protoBy=r.protoBy||{};
+  r.protoBy[nv]=r.protoBy[key]||{}; delete r.protoBy[key]; r.protoBy[nv].title=nv;
+  (r.items||[]).forEach(it=>{ if(String(it.ph||'')===key) it.ph=nv; });
+  renderScRound(); scTouch();
+}
+function scProtoSet(pi,f,val){ const p=scProto(pi); if(!p)return; p[f]=val; scTouch(); }
+function scProtoRow(pi,i,f,val){
+  const p=scProto(pi); if(!p||!p.rows[i])return;
   p.rows[i][f]=val; scTouch();
-  if(f==='v'){ const td=document.querySelector('#scProtoTb tr[data-pr="'+i+'"] [data-pv]');
-               if(td) td.setAttribute('data-pv', val); scProtoCalc(); }
+  if(f==='v'){ const td=document.querySelector('#scProtoTb'+pi+' tr[data-pr="'+i+'"] [data-pv]');
+               if(td) td.setAttribute('data-pv', val); scProtoCalc(pi); }
 }
-function scProtoAdd(){ const p=scProto(); if(!p)return; p.rows.push({k:'',v:''}); renderScRound(); scTouch(); }
-function scProtoDel(i){ const p=scProto(); if(!p)return; p.rows.splice(i,1); renderScRound(); scTouch(); }
-function scProtoCalc(){
-  const el=document.getElementById('scProtoN'); if(!el) return;
+function scProtoAdd(pi){ const p=scProto(pi); if(!p)return; p.rows.push({k:'',v:''}); renderScRound(); scTouch(); }
+function scProtoDel(pi,i){ const p=scProto(pi); if(!p)return; p.rows.splice(i,1); renderScRound(); scTouch(); }
+function scProtoCalc(pi){
+  const el=document.getElementById('scProtoN'+pi); if(!el) return;
   const n=Math.max(1, parseInt(el.value,10)||1);
-  document.querySelectorAll('#scProtoTb [data-pv]').forEach(td=>{
+  document.querySelectorAll('#scProtoTb'+pi+' [data-pv]').forEach(td=>{
     const v=parseFloat(td.getAttribute('data-pv'));
     td.textContent = isNaN(v) ? '-' : String(Math.round(v*n*10)/10);
   });
-  const t=document.getElementById('scProtoNote');
+  const t=document.getElementById('scProtoNote'+pi);
   if(t) t.textContent = n>1 ? (n+'구 = 기존 1 + 후보 '+(n-1)+'종') : '기존 1구만';
-  const h=document.getElementById('scProtoNh'); if(h) h.textContent=n+'구';
+  const h=document.getElementById('scProtoNh'+pi); if(h) h.textContent=n+'구';
 }
-function scProtoCard(){
-  const p=scProto(); if(!p) return '';
+function scProtoCalcAll(){
+  const ps=scPhases(); if(!ps.length){ scProtoCalc(-1); return; }
+  ps.forEach((x,pi)=>scProtoCalc(pi));
+}
+function scProtoCards(){
+  const r=scRound(); if(!r) return '';
+  const ps=scPhases(r);
+  return ps.length ? ps.map((nm,pi)=>scProtoCard(pi)).join('') : scProtoCard(-1);
+}
+function scProtoCard(pi){
+  if(pi===undefined) pi=-1;
+  const p=scProto(pi); if(!p) return '';
   const rows=p.rows.map((r,i)=>`<tr data-pr="${i}">`
-    +`<td><input class="sc-pin" value="${escapeHtml(r.k||'')}" placeholder="재료" onchange="scProtoRow(${i},'k',this.value)"></td>`
-    +`<td><input class="sc-pin num" value="${escapeHtml(r.v||'')}" placeholder="0" onchange="scProtoRow(${i},'v',this.value)"></td>`
+    +`<td><input class="sc-pin" value="${escapeHtml(r.k||'')}" placeholder="재료" onchange="scProtoRow(${pi},${i},'k',this.value)"></td>`
+    +`<td><input class="sc-pin num" value="${escapeHtml(r.v||'')}" placeholder="0" onchange="scProtoRow(${pi},${i},'v',this.value)"></td>`
     +`<td class="sc-pcal" data-pv="${escapeHtml(r.v||'')}">-</td>`
-    +`<td class="sc-x"><button onclick="scProtoDel(${i})" title="이 줄 삭제">×</button></td></tr>`).join('');
+    +`<td class="sc-x"><button onclick="scProtoDel(${pi},${i})" title="이 줄 삭제">×</button></td></tr>`).join('');
   const ls=scProtoList(), hit=ls.findIndex(x=>x.title===p.title);
   const sel=ls.map((x,i)=>`<option value="${i}"${i===hit?' selected':''}>${escapeHtml(x.title)}</option>`).join('')
     +`<option value="-1"${hit<0?' selected':''}>직접 입력</option>`;
+  const lb=(pi>=0)?('단계 '+(pi+1)):'이 회차 방법';
+  const foot=(pi>=0)?'이 단계의 방법입니다 — 이름을 고치면 비교표의 단계 칸도 같이 바뀝니다'
+                    :'이 회차의 방법입니다 — 새 회차를 만들면 직전 회차 방법을 그대로 물려받습니다';
   return `<details class="bd-card sc-det sc-proto" open><summary>테스트 방법 — ${escapeHtml(p.title||'')}</summary>
     <div class="sc-pbar">
-      <label class="sc-lb">이 회차 방법</label>
-      <select class="sc-psel" onchange="scProtoPreset(parseInt(this.value,10))">${sel}</select>
-      <input class="sc-pin sc-ptit" value="${escapeHtml(p.title||'')}" placeholder="이 회차의 방법 이름" onchange="scProtoTitle(this.value)">
+      <label class="sc-lb">${escapeHtml(lb)}</label>
+      <select class="sc-psel" onchange="scProtoPreset(${pi},parseInt(this.value,10))">${sel}</select>
+      <input class="sc-pin sc-ptit" value="${escapeHtml(p.title||'')}" placeholder="이 단계의 이름" onchange="scProtoTitle(${pi},this.value)">
     </div>
     <div class="sc-rule"><b>기존을 같이 조리합니다.</b>
-      <textarea class="sc-rule-in" rows="2" placeholder="이 방법의 원칙" onchange="scProtoSet('rule',this.value)">${escapeHtml(p.rule||'')}</textarea></div>
+      <textarea class="sc-rule-in" rows="2" placeholder="이 방법의 원칙" onchange="scProtoSet(${pi},'rule',this.value)">${escapeHtml(p.rule||'')}</textarea></div>
     <div class="sc-pbar">
       <label class="sc-lb">이번에 올릴 구 수</label>
-      <input type="number" id="scProtoN" min="1" max="20" value="3" oninput="scProtoCalc()">
-      <span id="scProtoNote" class="sc-pnote"></span>
-      <button class="bd-btn pri" onclick="scWizOpen()" style="margin-left:auto"><i class="fa-solid fa-list-check mr-1"></i>테스트 따라가기</button>
+      <input type="number" id="scProtoN${pi}" min="1" max="20" value="3" oninput="scProtoCalc(${pi})">
+      <span id="scProtoNote${pi}" class="sc-pnote"></span>
+      <button class="bd-btn pri" onclick="scWizOpen(${pi})" style="margin-left:auto"><i class="fa-solid fa-list-check mr-1"></i>테스트 따라가기</button>
     </div>
-    <div class="sc-wrap"><table class="sc-tb sc-ptb" id="scProtoTb"><thead><tr>
-      <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th id="scProtoNh">3구</th><th></th>
+    <div class="sc-wrap"><table class="sc-tb sc-ptb" id="scProtoTb${pi}"><thead><tr>
+      <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th id="scProtoNh${pi}">3구</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table></div>
-    <div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd()">+ 재료 추가</button>
-      <span style="font-size:11px;color:var(--faint);margin-left:8px">이 회차의 방법입니다 — 새 회차를 만들면 직전 회차 방법을 그대로 물려받습니다</span></div>
+    <div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd(${pi})">+ 재료 추가</button>
+      <span style="font-size:11px;color:var(--faint);margin-left:8px">${foot}</span></div>
   </details>`;
 }
 
@@ -4068,13 +4140,15 @@ let SCWIZ=null;
 const SC_COOK=['기존과 후보를 같은 불·같은 냄비 조건으로 동시에 올렸다',
                '기존과 후보가 같은 시간에 완성돼 나왔다',
                '같은 그릇·같은 온도에서 맛봤다'];
-function scWizOpen(){
+function scWizOpen(pi){
   const r=scRound();
   if(!r){ toast('회차를 먼저 고르세요'); return; }
   if(scIsBlend(r)) return scBWizOpen(r);
-  const its=r.items||[], last=its[its.length-1]||{};
-  const n=Math.max(1,parseInt((document.getElementById('scProtoN')||{}).value,10)||3);
-  SCWIZ={step:1, cat:last.cat||'', names:[], chk:{}, cook:{}, ev:{}, guess:n-1};
+  if(pi===undefined) pi=-1;
+  const ph=scPhKey(pi)||'';
+  const its=(r.items||[]).filter(x=>String(x.ph||'')===ph), last=its[its.length-1]||{};
+  const n=Math.max(1,parseInt((document.getElementById('scProtoN'+pi)||{}).value,10)||3);
+  SCWIZ={step:1, pi:pi, cat:last.cat||'', names:[], chk:{}, cook:{}, ev:{}, guess:n-1};
   document.getElementById('scWiz').style.display='flex';
   scWizRender();
 }
@@ -4108,7 +4182,7 @@ function scWizTake(strict){
 function scWizChk(kind,i,on){ if(!SCWIZ) return; (kind==='m'?SCWIZ.chk:SCWIZ.cook)[i]=!!on; scWizRender(); }
 function scWizRender(){
   const box=document.getElementById('scWizBody'); if(!box||!SCWIZ) return;
-  const p=scProto()||SC_PROTO, st=SCWIZ.step;
+  const p=scProto(SCWIZ.pi)||SC_PROTO, st=SCWIZ.step;
   const n=SCWIZ.names.length ? SCWIZ.names.length+1 : (SCWIZ.guess+1);
   const titles=['오늘 올릴 후보','계량','조리','평가 적기'];
   document.getElementById('scWizSteps').innerHTML=titles.map((t,i)=>
@@ -4160,15 +4234,15 @@ function scWizRender(){
 function scWizDone(){
   const r=scRound(); if(!r||!SCWIZ) return;
   if(!scWizTake(true)) return;
-  const cat=SCWIZ.cat||'', names=SCWIZ.names.slice();
+  const cat=SCWIZ.cat||'', names=SCWIZ.names.slice(), ph=scPhKey(SCWIZ.pi)||'';
   r.items=r.items||[];
   names.forEach(nm=>{
-    // 같은 구분은 붙여 둔다 — 떨어지면 비교표의 구분 칸(rowspan)이 어긋난다
-    let at=-1; r.items.forEach((x,i)=>{ if((x.cat||'')===cat) at=i; });
-    const no=r.items.filter(x=>(x.cat||'')===cat).length+1;
+    // 같은 단계·같은 구분은 붙여 둔다 — 떨어지면 비교표의 칸(rowspan)이 어긋난다
+    let at=-1; r.items.forEach((x,i)=>{ if((x.cat||'')===cat && String(x.ph||'')===ph) at=i; });
+    const no=r.items.filter(x=>(x.cat||'')===cat && String(x.ph||'')===ph).length+1;
     const v={}; scCrit(r).forEach(k=>{ const t=String(((SCWIZ.ev[nm]||{})[k])||'').trim(); if(t) v[k]=t; });
     r.items.splice(at<0?r.items.length:at+1, 0,
-      {cat:cat, no:String(no), name:nm, v:v, st:(r.stages||[]).map(()=>''), final:''});
+      {ph:ph, cat:cat, no:String(no), name:nm, v:v, st:(r.stages||[]).map(()=>''), final:''});
   });
   scWizClose(); renderScRound(); scTouch();
   toast(names.length+'종을 비교표에 넣었습니다 — 판정은 표에서 적으세요');
@@ -4289,13 +4363,12 @@ function renderScRound(){
     +`<td>${escapeHtml(c.v)}</td><td style="white-space:nowrap;font-weight:700;color:${scColor(c.r)}">${escapeHtml(c.r)}</td></tr>`).join('');
   const flow=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
 
-  let rows='', ci=-1;
+  const RUN=scRuns(items), hasPh=RUN.hasPh;
+  let rows='';
   items.forEach((it,i)=>{
-    const first=(it.cat!==(items[i-1]||{}).cat);
-    if(first) ci++;
-    const span=items.filter(x=>x.cat===it.cat).length;
-    rows+='<tr>'
-      +(first?`<td class="sc-cat" rowspan="${span}">${escapeHtml(it.cat)}</td>`:'')
+    rows+='<tr'+((hasPh&&RUN.ph.f[i]&&i)?' class="sc-phtop"':'')+'>'
+      +(hasPh?(RUN.ph.f[i]?`<td class="sc-ph" rowspan="${RUN.ph.sp[i]}">${escapeHtml(it.ph||'-')}</td>`:''):'')
+      +(RUN.cat.f[i]?`<td class="sc-cat" rowspan="${RUN.cat.sp[i]}">${escapeHtml(it.cat)}</td>`:'')
       +`<td class="sc-no">${escapeHtml(it.no)}</td>`
       +`<td class="sc-nm"><span data-i="${i}" data-k="name" contenteditable>${escapeHtml(it.name)}</span>${scChip(it, r.date)}</td>`
       +scCrit(r).map(k=>`<td data-i="${i}" data-c="${escapeHtml(k)}" contenteditable>${escapeHtml((it.v||{})[k]||'')}</td>`).join('')
@@ -4320,7 +4393,7 @@ function renderScRound(){
     ${scBlendBand(r)}
     ${scMixCard(r)}
     ${scIngCard(r)}
-    ${scProtoCard()}
+    ${scProtoCards()}
 
     ${pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:''}
 
@@ -4341,13 +4414,14 @@ function renderScRound(){
       <div class="bd-h" style="margin-bottom:10px">비교표
         <span style="font-weight:600;color:var(--line-strong)">${scIsBlend(r)?'한 줄이 시식 한 번입니다 — 칸을 눌러 바로 고칠 수 있습니다':'칸을 눌러 바로 고칠 수 있습니다'}</span></div>
       <div class="sc-wrap"><table class="sc-tb${scIsBlend(r)?' sc-btb':''}" id="scTable"><thead><tr>
-        <th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
+        ${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
         ${scCrit(r).map(k=>`<th>${escapeHtml(k)}</th>`).join('')}
         ${stages.map((s,si)=>`<th class="sc-sh">${escapeHtml(s)}<button onclick="scDelStage(${si})" title="이 차수 삭제">×</button></th>`).join('')}
         <th>${scLbl(r).fin}</th>${scIsBlend(r)?'<th title="최적으로 고른 줄">채택</th>':''}<th></th>
       </tr></thead><tbody>${rows||`<tr><td colspan="99" style="text-align:center;color:var(--faint);padding:20px">${scLbl(r).one} 기록이 없습니다</td></tr>`}</tbody></table></div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px">
         <button class="bd-btn pri" onclick="scAddItem()">+ ${scLbl(r).one} 추가</button>
+        <button class="bd-btn" onclick="scAddPhase()">+ 단계 추가</button>
         <button class="bd-btn" onclick="scAddStage()">+ 차수 추가</button>
         <button class="bd-btn" onclick="scPrint()">인쇄 · PDF</button>
         <button class="bd-btn" onclick="scDelRound()" style="margin-left:auto;color:var(--bad)">이 회차 삭제</button>
@@ -4355,7 +4429,7 @@ function renderScRound(){
       <p id="scSaveMsg" style="font-size:11.5px;color:var(--faint);margin-top:8px"></p>
     </div>
     ${scLinkCard(r)}`;
-  scBind(); scProtoCalc();
+  scBind(); scProtoCalcAll();
 }
 
 /* ── 전체 보기 ──
@@ -4530,11 +4604,12 @@ function scPrintAll(){
   });
   const secs=rs.map(r=>{
     const stages=r.stages||[], items=r.items||[];
-    let body='', pv=null;
-    items.forEach(it=>{
-      const first=(it.cat!==pv); pv=it.cat;
-      const span=items.filter(x=>x.cat===it.cat).length;
-      body+='<tr>'+(first?`<td rowspan="${span}" class="ct">${escapeHtml(it.cat||'-')}</td>`:'')
+    const RUN=scRuns(items), hasPh=RUN.hasPh;
+    let body='';
+    items.forEach((it,i)=>{
+      body+='<tr>'
+        +(hasPh?(RUN.ph.f[i]?`<td rowspan="${RUN.ph.sp[i]}" class="ph">${escapeHtml(it.ph||'-')}</td>`:''):'')
+        +(RUN.cat.f[i]?`<td rowspan="${RUN.cat.sp[i]}" class="ct">${escapeHtml(it.cat||'-')}</td>`:'')
         +`<td>${escapeHtml(it.no||'')}</td><td class="nm">${escapeHtml(it.name||'')}</td>`
         +scCrit(r).map(c=>`<td>${escapeHtml((it.v||{})[c]||'')}</td>`).join('')
         +stages.map((st,si)=>`<td>${escapeHtml((it.st||[])[si]||'')}</td>`).join('')
@@ -4547,7 +4622,7 @@ function scPrintAll(){
       +(cc?'<table class="cc"><tbody>'+cc+'</tbody></table>':'')
       +(fl?'<ul>'+fl+'</ul>':'')
       +scProtoBlock(r)
-      +`<table><thead><tr><th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>`
+      +`<table><thead><tr>${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>`
       +scCrit(r).map(c=>'<th>'+escapeHtml(c)+'</th>').join('')
       +stages.map(st=>'<th>'+escapeHtml(st)+'</th>').join('')
       +`<th>${scLbl(r).fin}</th></tr></thead><tbody>${body}</tbody></table></div>`;
@@ -4565,6 +4640,7 @@ function scPrintAll(){
    th,td{ border:1px solid #d4d0c8; padding:4px 5px; text-align:left; vertical-align:top; }
    thead th{ background:#f4f2ee; font-size:9.5px; }
    .ct{ background:#faf9f7; font-weight:700; width:72px; } .nm{ font-weight:700; } .fn{ font-weight:700; }
+   .ph{ background:#f4f0e8; font-weight:800; width:86px; }
    ul{ margin:0 0 8px; padding-left:16px; } li{ margin-bottom:2px; }
    .cc th{ background:#faf9f7; width:90px; }
    .pg{ page-break-before:always; }
@@ -4657,18 +4733,36 @@ function scAddItem(){
   const r=scRound(); if(!r) return;
   r.items=r.items||[];
   const last=r.items[r.items.length-1]||{};
-  const cat=last.cat||'';
-  const sameCat=r.items.filter(x=>x.cat===cat).length;
+  const cat=last.cat||'', ph=String(last.ph||'');
+  const sameCat=r.items.filter(x=>x.cat===cat && String(x.ph||'')===ph).length;
   // 업체 스크린은 빈 칸으로 시작한다. 아무도 안 본 평가가 '기존과 동일' 로 미리 들어가 있으면
   // 표를 믿을 수 없다 — 실제로 빈 후보가 전 항목 '기존과 동일' 로 저장된 적이 있다.
   // 배합은 반대다. 한 번에 한 가지만 바꾸는 게 원칙이라 앞 줄 수치를 그대로 물려받고
   // 바꿀 칸 하나만 고치게 한다. 매번 다 다시 적으면 고정값을 틀리게 적는다.
   const v={};
   if(scIsBlend(r) && last.v) scCrit(r).forEach(k=>{ if(String(last.v[k]||'').trim()) v[k]=last.v[k]; });
-  r.items.push({cat:cat, no:String(sameCat+1), name:(scIsBlend(r)?(last.name||''):''),
+  r.items.push({ph:ph, cat:cat, no:String(sameCat+1), name:(scIsBlend(r)?(last.name||''):''),
                 v:v, st:(r.stages||[]).map(()=>''), final:''});
   renderScRound(); scTouch();
   const t=document.querySelector('#scTable tbody tr:last-child .sc-nm'); if(t) t.focus();
+}
+/* 단계를 하나 더 만든다. 첫 단계를 만들 때는 이미 있는 줄을 지금 방법 이름으로 묶어 준다 —
+   안 그러면 단계 칸이 빈 줄과 섞여 표가 어긋난다. */
+function scAddPhase(){
+  const r=scRound(); if(!r) return;
+  const nm=prompt('단계 이름 (예: 1차 스크린 (분말) / 2차 완조리 (1인))'); if(nm===null) return;
+  const v=nm.trim(); if(!v) return;
+  if(scPhases(r).indexOf(v)>=0){ toast('이미 있는 단계입니다'); return; }
+  if(!scPhases(r).length){
+    const base=String((r.proto&&r.proto.title)||scProtoList()[0].title);
+    r.protoBy=r.protoBy||{};
+    r.protoBy[base]=JSON.parse(JSON.stringify(r.proto||scProtoList()[0]));
+    r.protoBy[base].title=base;
+    (r.items||[]).forEach(it=>{ it.ph=base; });
+  }
+  r.items=r.items||[];
+  r.items.push({ph:v, cat:'', no:'1', name:'', v:{}, st:(r.stages||[]).map(()=>''), final:''});
+  renderScRound(); scTouch();
 }
 function scDelItem(i){
   const r=scRound(); if(!r||!r.items[i]) return;
@@ -4790,15 +4884,16 @@ function scLinkBlock(r){
 
 /* 조건 없는 결과표는 다음 사람이 재현하지 못한다 — 인쇄물에 방법을 같이 싣는다 */
 function scProtoBlock(r){
-  const p=scProtoOf(r); if(!p) return '';
-  const rows=(p.rows||[]).filter(x=>(x.k||'').trim()||(x.v||'').trim());
-  if(!rows.length && !(p.rule||'').trim()) return '';
-  const u=escapeHtml(p.unit||'g');
-  const tb=rows.map(x=>'<tr><th>'+escapeHtml(x.k||'')+'</th><td>'
-      +escapeHtml(x.v||'')+((x.v||'').trim()?u:'')+'</td></tr>').join('');
-  return '<h2>테스트 방법 — '+escapeHtml(p.title||'')+'</h2>'
-    +(p.rule?'<p class="hd">'+escapeHtml(p.rule)+'</p>':'')
-    +(tb?'<table class="cc"><tbody>'+tb+'</tbody></table>':'');
+  return scProtosOf(r).map(p=>{
+    const rows=(p.rows||[]).filter(x=>String(x.k||'').trim()||String(x.v||'').trim());
+    if(!rows.length && !String(p.rule||'').trim()) return '';
+    const u=escapeHtml(p.unit||'g');
+    const tb=rows.map(x=>'<tr><th>'+escapeHtml(x.k||'')+'</th><td>'
+        +escapeHtml(x.v||'')+(String(x.v||'').trim()?u:'')+'</td></tr>').join('');
+    return '<h2>테스트 방법 — '+escapeHtml(p.title||'')+'</h2>'
+      +(p.rule?'<p class="hd">'+escapeHtml(p.rule)+'</p>':'')
+      +(tb?'<table class="cc"><tbody>'+tb+'</tbody></table>':'');
+  }).join('');
 }
 
 function scPrint(){
@@ -4808,11 +4903,12 @@ function scPrint(){
   const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
   const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
   const pm=scProtoBlock(r);
-  let body='', prev=null;
-  items.forEach(it=>{
-    const first=it.cat!==prev; prev=it.cat;
-    const span=items.filter(x=>x.cat===it.cat).length;
-    body+='<tr>'+(first?`<td rowspan="${span}" class="ct">${escapeHtml(it.cat)}</td>`:'')
+  const RUN=scRuns(items), hasPh=RUN.hasPh;
+  let body='';
+  items.forEach((it,i)=>{
+    body+='<tr>'
+      +(hasPh?(RUN.ph.f[i]?`<td rowspan="${RUN.ph.sp[i]}" class="ph">${escapeHtml(it.ph||'-')}</td>`:''):'')
+      +(RUN.cat.f[i]?`<td rowspan="${RUN.cat.sp[i]}" class="ct">${escapeHtml(it.cat)}</td>`:'')
       +`<td>${escapeHtml(it.no)}</td><td class="nm">${escapeHtml(it.name)}</td>`
       +scCrit(r).map(k=>`<td>${escapeHtml((it.v||{})[k]||'')}</td>`).join('')
       +stages.map((s,si)=>`<td>${escapeHtml((it.st||[])[si]||'')}</td>`).join('')
@@ -4830,6 +4926,7 @@ function scPrint(){
    th,td{ border:1px solid #d4d0c8; padding:4px 5px; text-align:left; vertical-align:top; }
    thead th{ background:#f4f2ee; font-size:9.5px; }
    .ct{ background:#faf9f7; font-weight:700; width:72px; } .nm{ font-weight:700; } .fn{ font-weight:700; }
+   .ph{ background:#f4f0e8; font-weight:800; width:86px; }
    ul{ margin:0; padding-left:16px; } li{ margin-bottom:2px; }
    .cc th{ background:#faf9f7; width:120px; }
   </style></head><body>
@@ -4838,7 +4935,7 @@ function scPrint(){
   ${fl?'<h2>진행 흐름</h2><ul>'+fl+'</ul>':''}
   ${pm}
   <h2>비교표 — 후보 ${items.length}종</h2>
-  <table><thead><tr><th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
+  <table><thead><tr>${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
   ${scCrit(r).map(k=>'<th>'+escapeHtml(k)+'</th>').join('')}
   ${stages.map(s=>'<th>'+escapeHtml(s)+'</th>').join('')}
   <th>${scLbl(r).fin}</th></tr></thead><tbody>${body}</tbody></table>
