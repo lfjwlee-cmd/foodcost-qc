@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203065955">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203070134">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -454,6 +454,7 @@ tailwind.config = { theme: { extend: {
                font-family:inherit; resize:vertical; }
   .sc-rule-in:focus{ border-color:#c58b3a; outline:none; background:#fff; }
   .sc-ptb{ min-width:0; }
+  .sc-pnar{ max-width:430px; }   /* 합산 열을 뺀 뒤 재료 칸이 화면 끝까지 늘어지지 않게 */
   .sc-ptb td,.sc-ptb th{ padding:5px 8px; }
   .sc-ptb th:not(:first-child),.sc-ptb td:not(:first-child){ width:90px; }
   .sc-ptb td.sc-x,.sc-ptb th:last-child{ width:28px; }
@@ -4110,7 +4111,7 @@ function scProtoCard(pi){
       <span class="sc-pnote">구마다 아래 양을 똑같이 잡고 분말만 바꿉니다 — 합쳐서 재지 않습니다</span>
       <button class="bd-btn pri" onclick="scWizOpen(${pi})" style="margin-left:auto"><i class="fa-solid fa-list-check mr-1"></i>테스트 따라가기</button>
     </div>
-    <div class="sc-wrap"><table class="sc-tb sc-ptb" id="scProtoTb${pi}"><thead><tr>
+    <div class="sc-wrap"><table class="sc-tb sc-ptb sc-pnar" id="scProtoTb${pi}"><thead><tr>
       <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table></div>
     <div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd(${pi})">+ 재료 추가</button>
@@ -4185,7 +4186,7 @@ function scWizRender(){
   if(st===2){
     const rows=p.rows.map(r=>`<tr><td>${escapeHtml(r.k||'')}</td><td class="num">${escapeHtml(r.v||'-')}</td></tr>`).join('');
     h=`<p class="sc-wh">후보 ${SCWIZ.names.length}종 + 기존 1 = <b>${n}구</b>. 구마다 아래 양을 똑같이 잡고 분말만 바꿉니다 — 합쳐서 재지 않습니다.</p>
-      <table class="sc-tb sc-ptb"><thead><tr><th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th></tr></thead>
+      <table class="sc-tb sc-ptb sc-pnar"><thead><tr><th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th></tr></thead>
       <tbody>${rows}</tbody></table>
       <div class="sc-wck">${p.rows.map((r,i)=>
         `<label><input type="checkbox" ${SCWIZ.chk[i]?'checked':''} onchange="scWizChk('m',${i},this.checked)"> ${escapeHtml(r.k||'')} 계량 완료</label>`).join('')}</div>`;
