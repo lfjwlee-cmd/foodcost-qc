@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261202235507">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203030251">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4112,7 +4112,8 @@ function scProtoCard(pi){
   const lb=(pi>=0)?('단계 '+(pi+1)):'이 회차 방법';
   const foot=(pi>=0)?'이 단계의 방법입니다 — 이름을 고치면 비교표의 단계 칸도 같이 바뀝니다'
                     :'이 회차의 방법입니다 — 새 회차를 만들면 직전 회차 방법을 그대로 물려받습니다';
-  return `<details class="bd-card sc-det sc-proto" open><summary>테스트 방법 — ${escapeHtml(p.title||'')}</summary>
+  const hasRows=(p.rows||[]).some(x=>String(x.k||'').trim()||String(x.v||'').trim());
+  return `<details class="bd-card sc-det sc-proto"${hasRows?' open':''}><summary>테스트 방법 — ${escapeHtml(p.title||'')}${hasRows?'':' <span style="font-weight:600;color:var(--faint)">— 조건 미기록</span>'}</summary>
     <div class="sc-pbar">
       <label class="sc-lb">${escapeHtml(lb)}</label>
       <select class="sc-psel" onchange="scProtoPreset(${pi},parseInt(this.value,10))">${sel}</select>
