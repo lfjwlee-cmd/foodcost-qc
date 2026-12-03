@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203232236">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203232509">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -520,6 +520,8 @@ tailwind.config = { theme: { extend: {
   .sc-pk button.hold{ color:var(--warn); }
   .sc-tj-hd{ font-weight:700; font-size:11.5px; color:var(--warn); margin-top:3px; }
   .sc-mixh{ font-size:11.5px; color:var(--warn); margin-top:8px; line-height:1.6; }
+  .sc-mixw{ font-size:11.5px; color:var(--bad); font-weight:700; margin-top:8px; line-height:1.6; }
+  .sc-mixtb tbody tr.gone th,.sc-mixtb tbody tr.gone td{ color:var(--bad); text-decoration:line-through; }
   /* 배합 비교표 — 흔든 칸만 살린다 */
   .sc-btb td.bnum{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap;
                    color:var(--muted); font-size:12px; }
@@ -3828,7 +3830,18 @@ function scMixCard(r){
   const base=scMixBase(r), bn=scNum(base.g);
   const br=rows.find(x=>x.k===base.k);
   const f=(br && bn)? (bn/br.n) : null;      // 기준 재료를 목표 g 으로 맞추는 배수
-  const body=rows.map(x=>`<tr${x.k===base.k?' class="on"':''}><th>${escapeHtml(x.k)}</th>`
+  /* 채택한 줄에 들어 있는데 그 뒤로 배합에서 빠진 재료가 있으면
+     이 표는 지금 배합이 아니다 — 11.26 에 전분을 뺐는데 11.25 채택이 전분 14 를 들고 있었다. */
+  const live=(r.items||[]).filter(it=>Object.keys(it.v||{}).some(k=>String(it.v[k]||'').trim()));
+  const lastIt=live[live.length-1];
+  const gone=(lastIt && lastIt!==row)
+    ? rows.filter(x=>!String((lastIt.v||{})[x.k]||'').trim()).map(x=>x.k) : [];
+  const gnote=gone.length
+    ? `<p class="sc-mixw">채택 뒤 배합에서 빠진 재료 — ${gone.map(k=>escapeHtml(k)).join(' · ')}. 이 표는 ${escapeHtml(row.cat||'')} 조건이라 지금 배합이 아닙니다.</p>`
+    : '';
+  const rcls=x=>{ const c=[]; if(x.k===base.k) c.push('on'); if(gone.indexOf(x.k)>=0) c.push('gone');
+                  return c.length?` class="${c.join(' ')}"`:''; };   // class 를 두 번 쓰면 뒤엣것이 조용히 버려진다
+  const body=rows.map(x=>`<tr${rcls(x)}><th>${escapeHtml(x.k)}</th>`
     +`<td class="num">${x.n}</td>`
     +`<td class="num">${tot?(Math.round(x.n/tot*1000)/10):'-'}</td>`
     +`<td class="num">${f?(Math.round(x.n*f*10)/10):'-'}</td></tr>`).join('');
@@ -3847,7 +3860,7 @@ function scMixCard(r){
       <th class="num">1인 (${escapeHtml(base.k)} ${escapeHtml(base.g)}g)</th></tr></thead>
       <tbody>${body}<tr class="sum"><th>합계</th><td class="num">${Math.round(tot*10)/10}</td><td class="num">100</td>
         <td class="num">${f?(Math.round(tot*f*10)/10):'-'}</td></tr></tbody></table>
-    ${hnote}
+    ${gnote}${hnote}
   </div>`;
 }
 /* ═══ 배합 따라가기 ═══
