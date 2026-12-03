@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203232705">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203233037">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -336,7 +336,10 @@ tailwind.config = { theme: { extend: {
   .sc-cc td{ border-top:1px solid var(--line); padding:6px 5px; vertical-align:top; }
   .sc-cc td.cc-k{ font-weight:700; white-space:nowrap; width:150px; }
   .sc-cc td.cc-r{ font-weight:700; white-space:nowrap; width:112px; }
-  .sc-cc td[contenteditable]:focus{ outline:2px solid var(--accent); outline-offset:-2px; background:#fff; white-space:normal; }
+  .sc-cc td[contenteditable]:hover{ background:#faf7f4; cursor:text; }
+  .sc-cc td[contenteditable]:focus{ outline:2.5px solid var(--accent); outline-offset:-2px; border-radius:3px;
+    background:#fff3ee; caret-color:var(--accent); white-space:normal; }
+  .sc-cc tbody tr:focus-within td{ background:#fdfaf8; }
   .sc-cc td.sc-x{ width:26px; padding:4px 0; }
   .sc-cc td.sc-x button{ border:0; background:none; color:var(--faint); cursor:pointer; font-size:13px; line-height:1; }
   .sc-cc td.sc-x button:hover{ color:var(--bad); }
@@ -347,7 +350,16 @@ tailwind.config = { theme: { extend: {
   .sc-tb th, .sc-tb td{ border:1px solid var(--line); padding:5px 6px; text-align:left; vertical-align:top; }
   .sc-tb thead th{ background:var(--field); font-size:11px; font-weight:800; color:var(--muted);
     position:sticky; top:0; z-index:1; white-space:nowrap; }
-  .sc-tb td[contenteditable]:focus{ outline:2px solid var(--accent); background:#fffaf8; }
+  .sc-tb td[contenteditable]:hover,
+  .sc-tb span[contenteditable]:hover{ background:#faf7f4; cursor:text; }
+  .sc-tb td[contenteditable]:focus,
+  .sc-tb span[contenteditable]:focus{
+    outline:2.5px solid var(--accent); outline-offset:-2px; border-radius:3px;
+    background:#fff3ee !important; caret-color:var(--accent); }
+  .sc-tb tbody tr:focus-within td{ background:#fdfaf8; }
+  .sc-tb tbody tr:focus-within td.sc-cat,
+  .sc-tb tbody tr:focus-within td.sc-ph{ background:#f6ece5; }
+  .sc-tb tbody tr:focus-within td.sc-no{ color:var(--accent); font-weight:800; }
   .sc-cat{ background:var(--surface-2); font-weight:800; white-space:nowrap; width:92px; }
   .sc-no{ color:var(--faint); width:30px; text-align:center; }
   .sc-nm{ font-weight:700; min-width:96px; }
