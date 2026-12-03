@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203233628">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203235529">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -559,6 +559,10 @@ tailwind.config = { theme: { extend: {
   .sc-nx-flip{ background:#fdeceb; color:#8f2f26; } .sc-nx-cond{ background:#fdf6ec; color:#7c4a20; }
   .sc-nx-todo{ background:#eef4fb; color:#2d5578; } .sc-nx-warn{ background:#f7f4ec; color:#6b5a2e; }
   .sc-nx-ofat{ background:#f1eef8; color:#50407a; } .sc-nx-ok{ background:#e9f3ec; color:#2a6b45; }
+  .sc-nx-note{ background:#f3f1ee; color:#554e45; }
+  .sc-span{ font-size:11.5px; font-weight:700; color:var(--muted); background:var(--field);
+            border:1px solid var(--line); border-radius:6px; padding:3px 8px; white-space:nowrap;
+            font-variant-numeric:tabular-nums; cursor:help; }
   .sc-mix{ padding:13px 14px; } .sc-mix.none{ font-size:12.5px; color:var(--muted); line-height:1.6; }
   .sc-mixbar{ display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:9px; }
   .sc-mixtb tbody tr.on th{ color:var(--accent); } .sc-mixtb tbody tr.sum th,.sc-mixtb tbody tr.sum td{ background:#f4f2ee; font-weight:800; }
@@ -3770,15 +3774,28 @@ function scBlendNext(r){
     }
   });
 
-  // 쓰다가 뺀 재료. 값이 '없음' 은 scBlendScan 이 안 담으므로 여기서 따로 본다.
-  // 전분이 11.26 에 배합에서 빠졌는데 후추·핵산 판정은 전분 14 조건에서 내린 걸 이어받았다.
+  /* 쓰다가 뺀 재료. 값이 '없음' 은 scBlendScan 이 안 담으므로 여기서 따로 본다.
+     재료 칸을 하나도 안 적은 줄(완조리처럼 배합을 통째로 쓰는 단계)은 세지 않는다 —
+     세면 모든 재료가 '마지막 줄에 없음' 으로 잡혀 거짓 경고가 난다. */
+  const used=sc.items.filter(it=>sc.ing.some(k=>{ const v=String((it.v||{})[k]||'').trim(); return v && v!=='-'; }));
   sc.ing.forEach(k=>{
-    const has=sc.items.map(it=>{ const v=String((it.v||{})[k]||'').trim(); return !!v && v!=='-'; });
+    const has=used.map(it=>{ const v=String((it.v||{})[k]||'').trim(); return !!v && v!=='-'; });
     const lastHas=has.lastIndexOf(true);
     if(lastHas<0) return;                       // 한 번도 안 쓴 칸
     if(lastHas===has.length-1) return;          // 끝까지 쓰고 있다 (중간에 더한 재료 포함)
-    const after=has.length-1-lastHas;
-    out.push({t:'cond', k:k, m:k+scJ(k,'을','를')+' 도중에 뺐습니다 (뒤쪽 '+after+'줄에 없음). 넣고 내린 판정과 빼고 내린 판정은 같은 조건이 아닙니다 — 앞 판정을 다시 보세요.'});
+    const after=has.length-1-lastHas, inN=has.filter(Boolean).length;
+    /* 뺀 이유를 이미 결과 칸에 적어 뒀으면 경고가 아니다. 한 화면에서
+       "이유가 여기 있다" 와 "왜 뺐는지 모르겠다" 가 같이 뜨면 기록을 못 믿는다. */
+    const why=used.filter(it=>{ const f=String(it.final||'');
+      return f.indexOf(k)>=0 && /제외|제거|뺐|뺀|빼고|빼기|내림|삭제/.test(f); });
+    if(why.length){
+      const w=why[why.length-1];
+      out.push({t:'note', k:k, m:k+scJ(k,'은','는')+' '+(w.cat?String(w.cat)+' 에서 ':'')
+        +'「'+String(w.final||'').trim()+'」 로 뺐습니다. 앞 '+inN+'줄은 '+k+scJ(k,'을','를')
+        +' 넣은 조건이라 뒤쪽 '+after+'줄과 같은 조건이 아닙니다 — 비교할 때 갈라서 보세요.'});
+      return;
+    }
+    out.push({t:'cond', k:k, m:k+scJ(k,'을','를')+' 도중에 뺐습니다 (뒤쪽 '+after+'줄에 없음). 왜 뺐는지 결과 칸에 안 적혀 있습니다 — 넣고 내린 판정과 빼고 내린 판정은 같은 조건이 아닙니다.'});
   });
 
   // 안 흔든 재료가 단계를 넘어 바뀌었으면 앞 판정은 그 조건이 아니다
@@ -3818,7 +3835,7 @@ function scBlendBand(r){
     return '<tr><th>'+escapeHtml(k)+'</th><td>'+escapeHtml(seen)+'</td><td class="sc-tj-p">'+cell+hd+'</td></tr>';
   }).join('');
   const nx=scBlendNext(r);
-  const ic={flip:'fa-arrows-rotate', cond:'fa-triangle-exclamation', todo:'fa-arrow-right', warn:'fa-circle-question', ofat:'fa-rotate-left'};
+  const ic={flip:'fa-arrows-rotate', cond:'fa-triangle-exclamation', todo:'fa-arrow-right', warn:'fa-circle-question', ofat:'fa-rotate-left', note:'fa-circle-info'};
   const sug=nx.map(x=>'<li class="sc-nx-'+x.t+'"><i class="fa-solid '+(ic[x.t]||'fa-arrow-right')+'"></i>'+escapeHtml(x.m)+'</li>').join('');
   if(!traj && !sug) return '';
   return `<div class="bd-card sc-traj">
@@ -3832,6 +3849,15 @@ function scBlendBand(r){
 /* 확정 배합 — 채택한 마지막 줄의 비율로 100g·1인 환산.
    1인은 '배합 g' 이 아니라 '기준 재료 g' 으로 잡는다. 배합 g 으로 잡으면
    다른 재료를 더한 만큼 분말이 줄어 맛이 약해진다(11.26 보고서에서 실제로 났다). */
+/* 카드 접기. 지금 단계에서 안 보고 싶은 카드는 닫아 두고, 그 상태를 기록에 남긴다 —
+   새로고침마다 다시 펴지면 접는 의미가 없다. */
+function scFoldOn(key){ const r=scRound(); return !(((r&&r.fold)||{})[key]); }
+function scFoldSet(key, open){
+  const r=scRound(); if(!r) return;
+  r.fold=r.fold||{};
+  if(open) delete r.fold[key]; else r.fold[key]=1;
+  scTouch();
+}
 function scMixBase(r){ return r.mixBase || {k:(scCrit(r)[0]||''), g:'70'}; }
 function scMixSet(f,v){ const r=scRound(); if(!scIsBlend(r))return; r.mixBase=Object.assign({},scMixBase(r)); r.mixBase[f]=v; renderScRound(); scTouch(); }
 function scMixCard(r){
@@ -3863,9 +3889,8 @@ function scMixCard(r){
     +`<td class="num">${x.n}</td>`
     +`<td class="num">${tot?(Math.round(x.n/tot*1000)/10):'-'}</td>`
     +`<td class="num">${f?(Math.round(x.n*f*10)/10):'-'}</td></tr>`).join('');
-  return `<div class="bd-card sc-mix">
-    <div class="bd-h" style="margin-bottom:8px">확정 배합
-      <span style="font-weight:600;color:var(--line-strong)">채택한 마지막 줄 — ${escapeHtml(row.cat||'')} · ${escapeHtml(row.name||'')}</span></div>
+  return `<details class="bd-card sc-mix sc-det"${scFoldOn('mix')?' open':''} ontoggle="scFoldSet('mix',this.open)">
+    <summary>확정 배합<span class="sc-pdig">채택한 마지막 줄 — ${escapeHtml(row.cat||'')} · ${escapeHtml(row.name||'')}</span></summary>
     <div class="sc-mixbar">
       <span class="sc-lb">1인 기준</span>
       <select class="fld fld-sm" style="width:130px" onchange="scMixSet('k',this.value)">
@@ -3879,7 +3904,7 @@ function scMixCard(r){
       <tbody>${body}<tr class="sum"><th>합계</th><td class="num">${Math.round(tot*10)/10}</td><td class="num">100</td>
         <td class="num">${f?(Math.round(tot*f*10)/10):'-'}</td></tr></tbody></table>
     ${gnote}${hnote}
-  </div>`;
+  </details>`;
 }
 /* ═══ 배합 따라가기 ═══
    한 번에 한 가지만 흔든다 → 수준을 등간격으로 깐다 → 계량은 기계가 한다
@@ -4068,7 +4093,34 @@ function scFullProto(blend){
           {k:'전분물 만드는 물',v:''},{k:'주재료',v:''},{k:'부재료 (마늘·대파·향미유 등)',v:''}],
     rule:'매장 조리법 그대로 간다. 기존을 나란히 올려 같은 시간에 완성한다. 스크린에서 통과한 것도 완조리에서 뒤집히므로 최종 판단은 여기서 한다.' };
 }
-function scProtoList(){ const b=scIsBlend(scRound()); return [ b?SC_BLEND_PROTO:SC_PROTO, scFullProto(b) ]; }
+function scProtoList(){
+  const b=scIsBlend(scRound());
+  return b ? [SC_BLEND_PROTO, SC_BLEND_PROTO_NS, scFullProto(true)] : [SC_PROTO, scFullProto(false)];
+}
+
+/* 전분이 배합 안에 섞여 있을 때와 빠졌을 때는 1차 기준이 다르다.
+   섞여 있으면 콩나물에 배합만 풀면 되고, 빼면 완조리처럼 전분을 따로 타야 한다.
+   둘이 어긋나면 전분이 두 번 들어가거나 아예 안 들어간다 — 그 회차는 비교가 성립하지 않는다. */
+function scStarchFit(pi){
+  const r=scRound(); if(!r||!scIsBlend(r)) return null;
+  const ing=scCrit(r)||[];
+  const key=ing.find(k=>/전분/.test(String(k))); if(!key) return null;
+  const ps=scPhases(r), nm=(pi>=0 && ps[pi]!==undefined)?ps[pi]:null;
+  const its=(r.items||[]).filter(it=>(nm===null)||String(it.ph||'')===nm);
+  const used=its.filter(it=>ing.some(k=>String((it.v||{})[k]||'').trim()));
+  if(!used.length) return null;                 // 아직 아무것도 안 적은 단계는 말하지 않는다
+  const inBlend=used.some(it=>{ const v=String((it.v||{})[key]||'').trim(); return v && v!=='-'; });
+  const p=scProto(pi)||{};
+  const adds=(p.rows||[]).some(x=>/전분/.test(String(x.k||'')) && String(x.v||'').trim());
+  return {key:key, inBlend:inBlend, adds:adds, ok:(inBlend!==adds)};
+}
+function scProtoFix(pi){
+  const fit=scStarchFit(pi); if(!fit) return;
+  const ls=scProtoList();
+  const i=ls.findIndex(x=>fit.inBlend ? /배합 비교용/.test(x.title) : /전분 제외/.test(x.title));
+  if(i<0){ toast('맞는 기준을 못 찾았습니다'); return; }
+  scProtoPreset(pi, i);
+}
 
 /* ── 단계 ──
    1차 스크린과 2차 완조리는 따로 굴릴 회차가 아니라 한 건의 두 단계다.
@@ -4169,6 +4221,13 @@ function scProtoCard(pi, sameAs){
   const foot=(pi>=0)?'이 단계의 방법입니다 — 이름을 고치면 비교표의 단계 칸도 같이 바뀝니다'
                     :'이 회차의 방법입니다 — 새 회차를 만들면 직전 회차 방법을 그대로 물려받습니다';
   /* 펼친 채로 두면 12줄짜리 표가 화면을 먹는다 — 접어 두고 머리줄에 숫자를 몇 개 보여 준다. */
+  const fit=scStarchFit(pi);
+  const fnote=(fit && !fit.ok)
+    ? `<p class="sc-mixw">${escapeHtml(fit.key)+scJ(fit.key,'이','가')} ${fit.inBlend
+        ? '배합 안에 들어 있는데 이 기준은 '+escapeHtml(fit.key)+scJ(fit.key,'을','를')+' 또 따로 탑니다 — 두 번 들어갑니다.'
+        : '배합에서 빠졌는데 이 기준은 '+escapeHtml(fit.key)+scJ(fit.key,'을','를')+' 안 탑니다 — 완조리처럼 걸쭉해지지 않아 맛이 다르게 납니다.'}
+      <button class="bd-btn" onclick="scProtoFix(${pi})" style="margin-left:7px">맞는 기준으로 바꾸기</button></p>`
+    : '';
   const filled=(p.rows||[]).filter(x=>String(x.k||'').trim()||String(x.v||'').trim());
   const dig=filled.length
     ? filled.slice(0,3).map(x=>escapeHtml(x.k||'')+' '+escapeHtml(x.v||'')).join(' · ')
@@ -4182,6 +4241,7 @@ function scProtoCard(pi, sameAs){
     </div>
     <div class="sc-rule"><b>기존을 같이 조리합니다.</b>
       <textarea class="sc-rule-in" rows="2" placeholder="이 방법의 원칙" onchange="scProtoSet(${pi},'rule',this.value)">${escapeHtml(p.rule||'')}</textarea></div>
+    ${fnote}
     <div class="sc-pbar">
       <span class="sc-pnote">구마다 아래 양을 똑같이 잡고 분말만 바꿉니다 — 합쳐서 재지 않습니다</span>
       <button class="bd-btn pri" onclick="scWizOpen(${pi})" style="margin-left:auto"><i class="fa-solid fa-list-check mr-1"></i>테스트 따라가기</button>
@@ -4351,6 +4411,39 @@ async function loadScreens(){
 function scCur(){ return SCRS.find(g=>g.id===SCSEL)||null; }
 function scRound(){ const g=scCur(); if(!g||SCRND<0) return null; return g.st.rounds[SCRND]||null; }
 
+/* 한 회차가 하루에 끝나지 않는다. 11.25 에 시작해 12.04 에 고쳤는데 날짜가
+   '2026-11-26' 하나만 뜨면 앞쪽 기록이 언제부터인지 안 보인다.
+   첫 기록(차수 라벨의 월.일)부터 마지막 수정까지를 범위로 적는다. */
+function scSpan(r){
+  if(!r) return null;
+  const y=String(r.date||isoDate()).slice(0,4);
+  const ds=[]; if(r.date) ds.push(String(r.date));
+  (r.items||[]).forEach(it=>{
+    const m=String(it.cat||'').match(/(\d{1,2})\s*[.\-\/]\s*(\d{1,2})/);
+    if(!m) return;
+    const mm=+m[1], dd=+m[2];
+    if(mm<1||mm>12||dd<1||dd>31) return;
+    const tail='-'+('0'+mm).slice(-2)+'-'+('0'+dd).slice(-2);
+    let d=y+tail;
+    if(r.date && d>String(r.date)) d=(+y-1)+tail;   // 해 넘긴 기록이 미래로 가지 않게
+    ds.push(d);
+  });
+  if(!ds.length) return null;
+  ds.sort();
+  const from=ds[0];
+  const to=(r.upd && r.upd>from) ? String(r.upd) : ds[ds.length-1];
+  return {from:from, to:to, upd:String(r.upd||'')};
+}
+function scMdDot(d){ return String(d||'').slice(5).replace('-','.'); }
+function scSpanTxt(r){
+  const sp=scSpan(r); if(!sp) return String((r&&r.date)||'');
+  return sp.from===sp.to ? scMdDot(sp.from) : scMdDot(sp.from)+' ~ '+scMdDot(sp.to);
+}
+function scSpanTip(r){
+  const sp=scSpan(r); if(!sp) return '';
+  return sp.upd ? ('첫 기록 '+sp.from+' · 마지막 수정 '+sp.upd) : ('첫 기록 '+sp.from+' · 아직 고친 적 없음');
+}
+
 function scPick(i){ SCSEL=SCRS[i]?SCRS[i].id:null; SCRND=0; renderScreens(); }
 function scGo(i){ SCRND=i; renderScreens(); }
 
@@ -4467,7 +4560,8 @@ function renderScRound(){
     <div class="bd-card" style="padding:14px 15px;margin-bottom:12px">
       <input class="sc-title" data-k="title" value="${escapeHtml(r.title||'')}" placeholder="회차 제목">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
-        <label class="sc-lb">날짜</label><input type="date" class="fld fld-sm" style="width:150px" data-k="date" value="${escapeHtml(r.date||'')}">
+        <label class="sc-lb">시작</label><input type="date" class="fld fld-sm" style="width:150px" data-k="date" value="${escapeHtml(r.date||'')}">
+        <span class="sc-span" title="${escapeHtml(scSpanTip(r))}">기록 ${escapeHtml(scSpanTxt(r))}</span>
         <label class="sc-lb">작성</label><input class="fld fld-sm" style="flex:1;min-width:200px" data-k="head" value="${escapeHtml(r.head||'')}" placeholder="메뉴개발팀 이종욱 | 대상 …">
       </div>
       ${r.src?`<p style="font-size:11px;color:var(--faint);margin-top:7px">원본 파일 — ${escapeHtml(r.src)}</p>`:''}
@@ -4633,7 +4727,7 @@ function renderScAll(){
     const pass=items.filter(it=>scPass(it.final)).length;
     const idx=(g.st.rounds||[]).indexOf(r);
     return `<details class="bd-card sc-det" ${i===rs.length-1?'open':''}>
-      <summary>${escapeHtml(r.date||'날짜 없음')} — ${escapeHtml(r.title||'제목 없음')}
+      <summary>${escapeHtml(scSpanTxt(r)||'날짜 없음')} — ${escapeHtml(r.title||'제목 없음')}
         <span style="font-weight:600;color:var(--faint);font-size:11.5px">후보 ${items.length} · 통과 ${pass}</span></summary>
       ${r.head?`<p style="font-size:11.5px;color:var(--muted);margin:7px 0 0">${escapeHtml(r.head)}</p>`:''}
       ${cc?`<table class="sc-cc"><tbody>${cc}</tbody></table>`:''}
@@ -4713,7 +4807,7 @@ function scPrintAll(){
     });
     const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
     const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
-    return `<div class="pg"><h2>${escapeHtml(r.date||'')} — ${escapeHtml(r.title||'')}</h2>`
+    return `<div class="pg"><h2>${escapeHtml(scSpanTxt(r))} — ${escapeHtml(r.title||'')}</h2>`
       +(r.head?`<p class="hd">${escapeHtml(r.head)}</p>`:'')
       +(cc?'<table class="cc"><tbody>'+cc+'</tbody></table>':'')
       +(fl?'<ul>'+fl+'</ul>':'')
@@ -4857,6 +4951,7 @@ function scConclDel(i){
 
 function scTouch(){
   const g=scCur(); if(!g) return;
+  const rr=scRound(); if(rr) rr.upd=isoDate();      // 수정일 — 날짜 범위의 오른쪽 끝
   const m=document.getElementById('scSaveMsg'); if(m) m.textContent='저장 중…';
   clearTimeout(scSaveT);
   scSaveT=setTimeout(()=>scSave(true),700);
@@ -4990,7 +5085,17 @@ const SC_BLEND_PROTO={
   title:'콩나물 스크리닝 (배합 비교용)',
   unit:'g',
   rows:[{k:'데친 콩나물',v:'200'},{k:'배합',v:'20'},{k:'콩나물 삶은 물',v:'53'}],
-  rule:'삶은 물에 배합을 풀어 약 10초 끓인 뒤 콩나물과 버무린다. 마늘·대파·향미유·아구를 뺀 조건이라 배합끼리 상대 비교용이다 — 최종 판단은 1인 완조리에서 한다. 약한 것부터 시식하고 하나 먹을 때마다 물로 입을 헹군다.'
+  rule:'배합 안에 전분이 섞여 있는 조건이다 — 그래서 전분을 따로 타지 않는다. 삶은 물에 배합을 풀어 약 10초 끓인 뒤 콩나물과 버무린다. 마늘·대파·향미유·아구를 뺀 조건이라 배합끼리 상대 비교용이다 — 최종 판단은 1인 완조리에서 한다. 약한 것부터 시식하고 하나 먹을 때마다 물로 입을 헹군다.'
+};
+
+/* 배합에서 전분을 빼면 위 기준이 안 맞는다 — 전분이 배합에 없으니 따로 타야 하고,
+   그러면 1차는 완조리를 반으로 줄인 꼴이 된다. 12.01 원료 테스트 1차와 같은 기준이다. */
+const SC_BLEND_PROTO_NS={
+  title:'1차 스크린 (전분 제외)',
+  unit:'g',
+  rows:[{k:'콩나물',v:'225'},{k:'배합',v:'35'},{k:'배합 푸는 물',v:'100'},
+        {k:'전분',v:'10'},{k:'전분물 만드는 물',v:'40'}],
+  rule:'12.01 원료 테스트 1차와 같은 기준 — 1인 완조리의 1/2 이다 (콩나물 450→225 · 배합 70→35 · 전분 20→10 · 전분물 만드는 물 80→40). 배합 푸는 물만 100 으로, 완조리 160 의 절반인 80 과 다르다(확인 필요). 배합에서 전분을 뺐으니 전분은 전분물(전분 10 + 물 40)로 따로 탄다. 배합에 전분이 섞여 있던 콩나물 스크리닝(배합 20 / 콩나물 200)과는 농도가 달라, 그때 내린 후추·핵산·설탕 판정은 그대로 넘어오지 않는다 — 기준을 바꾼 첫 회차에 기존을 반드시 같이 올린다. 11.26 에 1인 배합 70 은 싱겁다(→90)는 결과가 나왔으니, 1인 기준이 90 으로 가면 여기도 45 로 같이 올린다.'
 };
 
 /* ── 회차 잇기 ──
@@ -5034,7 +5139,8 @@ function scLinkCard(r){
 function scPrint(){
   const g=scCur(), r=scRound(); if(!g||!r) return;
   const stages=r.stages||[], items=r.items||[];
-  const head=`<h1>${escapeHtml(r.title||g.name)}</h1><p class="hd">${escapeHtml(r.head||'')}</p>`;
+  const head=`<h1>${escapeHtml(r.title||g.name)}</h1>`
+    +`<p class="hd">${escapeHtml(scSpanTxt(r))}${r.head?' | '+escapeHtml(r.head):''}</p>`;
   const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
   const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
   const RUN=scRuns(items), hasPh=RUN.hasPh;
