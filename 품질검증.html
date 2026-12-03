@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203074410">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203232236">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -517,6 +517,14 @@ tailwind.config = { theme: { extend: {
   /* 배합 — 궤적 · 확정 배합 · 따라가기 */
   .sc-pk button{ background:none; border:none; cursor:pointer; font-size:14px; color:var(--line-strong); }
   .sc-pk button.on{ color:var(--good); }
+  .sc-pk button.hold{ color:var(--warn); }
+  .sc-tj-hd{ font-weight:700; font-size:11.5px; color:var(--warn); margin-top:3px; }
+  .sc-mixh{ font-size:11.5px; color:var(--warn); margin-top:8px; line-height:1.6; }
+  /* 배합 비교표 — 흔든 칸만 살린다 */
+  .sc-btb td.bnum{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap;
+                   color:var(--muted); font-size:12px; }
+  .sc-btb td.bnum.off{ background:#fbfaf8; }
+  .sc-btb td.bnum.hi{ color:var(--accent); font-weight:800; background:#fdf4f1; font-size:13px; }
   .sc-tj{ width:100%; border-collapse:collapse; font-size:12px; }
   .sc-tj th,.sc-tj td{ border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top; }
   .sc-tj thead th{ background:var(--field); font-size:11px; font-weight:800; color:var(--muted); }
@@ -3681,15 +3689,17 @@ function scBlendScan(r){
   });
   const out={};
   ing.forEach(k=>{
-    const vals=[], picks=[];
+    const vals=[], picks=[], holds=[];
     items.forEach(it=>{
       const raw=get(it,k); if(raw===null) return;
       const c=it.cat||'';
       vals.push({v:raw, n:scNum(raw), how:scHow(it), cat:c, row:it});
-      if(it.pick && varOf[c] && varOf[c].has(k)) picks.push({v:raw, n:scNum(raw), how:scHow(it), cat:c});
+      if(!(varOf[c] && varOf[c].has(k))) return;
+      if(it.pick) picks.push({v:raw, n:scNum(raw), how:scHow(it), cat:c});
+      else if(it.hold) holds.push({v:raw, n:scNum(raw), how:scHow(it), cat:c});
     });
     const uniq=[...new Set(vals.map(x=>x.v))];
-    out[k]={vals:vals, uniq:uniq, picks:picks, moved:uniq.length>1, varOf:varOf};
+    out[k]={vals:vals, uniq:uniq, picks:picks, holds:holds, moved:uniq.length>1, varOf:varOf};
   });
   return {ing:ing, items:items, by:out, varOf:varOf};
 }
@@ -3715,7 +3725,14 @@ function scBlendNext(r){
     // 같은 값을 두 번 본 경우가 있어 중복을 걷어낸다 — 안 걷으면 간격이 0 으로 나온다
     const b=sc.by[k], nums=[...new Set(b.vals.map(x=>x.n).filter(x=>x!==null))];
     const pk=b.picks;
-    if(!pk.length){ out.push({t:'warn', k:k, m:k+' — '+b.uniq.length+'수준을 봤는데 채택을 안 정했습니다. 고른 줄의 [채택] 을 눌러 두세요.'}); return; }
+    if(!pk.length){
+      if((b.holds||[]).length){
+        out.push({t:'warn', k:k, m:k+' — 보류 '+b.holds.map(h=>h.v).join(' · ')+'. 보류는 결론이 아닙니다 — 다음 테스트에서 하나를 정해야 이 변수가 닫힙니다.'});
+      }else{
+        out.push({t:'warn', k:k, m:k+' — '+b.uniq.length+'수준을 봤는데 채택을 안 정했습니다. 고른 줄의 [채택] 을 눌러 두세요.'});
+      }
+      return;
+    }
     // 방법이 갈려 판정이 뒤집혔나
     const byHow={}; pk.forEach(p=>{ byHow[p.how]=p.v; });
     if(byHow.screen!==undefined && byHow.cook!==undefined && byHow.screen!==byHow.cook){
@@ -3775,7 +3792,10 @@ function scBlendBand(r){
     const b=sc.by[k];
     const seen=[...new Set(b.vals.map(x=>x.v))].join(' · ');
     const pk=b.picks.map(p=>p.v+' <span class="sc-tj-h">('+scHowWord(p.how)+')</span>').join(' → ');
-    return '<tr><th>'+escapeHtml(k)+'</th><td>'+escapeHtml(seen)+'</td><td class="sc-tj-p">'+(pk||'<span class="sc-tj-h">채택 없음</span>')+'</td></tr>';
+    const hd=(b.holds||[]).length
+      ? '<div class="sc-tj-hd">보류 '+b.holds.map(h=>escapeHtml(h.v)).join(' · ')+'</div>' : '';
+    const cell=pk||(hd?'':'<span class="sc-tj-h">채택 없음</span>');
+    return '<tr><th>'+escapeHtml(k)+'</th><td>'+escapeHtml(seen)+'</td><td class="sc-tj-p">'+cell+hd+'</td></tr>';
   }).join('');
   const nx=scBlendNext(r);
   const ic={flip:'fa-arrows-rotate', cond:'fa-triangle-exclamation', todo:'fa-arrow-right', warn:'fa-circle-question', ofat:'fa-rotate-left'};
@@ -3797,7 +3817,11 @@ function scMixSet(f,v){ const r=scRound(); if(!scIsBlend(r))return; r.mixBase=Ob
 function scMixCard(r){
   if(!scIsBlend(r)) return '';
   const picks=(r.items||[]).filter(it=>it.pick);
-  if(!picks.length) return `<div class="bd-card sc-mix none">확정 배합 — <b>아직 채택한 줄이 없습니다.</b> 비교표에서 고른 줄의 [채택] 을 누르면 여기에 100g·1인 환산이 나옵니다.</div>`;
+  const holds=(r.items||[]).filter(it=>it.hold);
+  const hnote=holds.length
+    ? `<p class="sc-mixh">보류 ${holds.length}줄은 넣지 않았습니다 — ${holds.map(h=>escapeHtml(String(h.cat||'').trim()||'(단계 없음)')).filter((v,i,a)=>a.indexOf(v)===i).join(' · ')}. 보류가 정해지면 이 표가 바뀝니다.</p>`
+    : '';
+  if(!picks.length) return `<div class="bd-card sc-mix none">확정 배합 — <b>아직 채택한 줄이 없습니다.</b> 비교표에서 고른 줄의 [채택] 을 누르면 여기에 100g·1인 환산이 나옵니다.${hnote}</div>`;
   const row=picks[picks.length-1], ing=scCrit(r);
   const rows=ing.map(k=>({k:k, n:scNum((row.v||{})[k])})).filter(x=>x.n!==null && x.n>0);
   const tot=rows.reduce((a,b)=>a+b.n,0);
@@ -3823,6 +3847,7 @@ function scMixCard(r){
       <th class="num">1인 (${escapeHtml(base.k)} ${escapeHtml(base.g)}g)</th></tr></thead>
       <tbody>${body}<tr class="sum"><th>합계</th><td class="num">${Math.round(tot*10)/10}</td><td class="num">100</td>
         <td class="num">${f?(Math.round(tot*f*10)/10):'-'}</td></tr></tbody></table>
+    ${hnote}
   </div>`;
 }
 /* ═══ 배합 따라가기 ═══
@@ -3971,9 +3996,14 @@ function scBWizDone(){
   toast(n+'구를 비교표에 넣었습니다');
 }
 
+/* ○ 미정 → ● 채택 → ◐ 보류 → ○.
+   보류를 pick 값으로 겸하지 않는다 — 겸하면 확정 배합이 보류를 채택으로 집어간다. */
 function scTogglePick(i){
   const r=scRound(); if(!r||!r.items[i]) return;
-  r.items[i].pick = !r.items[i].pick;
+  const it=r.items[i];
+  if(it.pick){ delete it.pick; it.hold=true; }
+  else if(it.hold){ delete it.hold; }
+  else { it.pick=true; delete it.hold; }
   renderScRound(); scTouch();
 }
 
@@ -4363,6 +4393,9 @@ function renderScRound(){
   const flow=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
 
   const RUN=scRuns(items), hasPh=RUN.hasPh;
+  /* 배합표는 숫자 칸이 여섯이라 어느 걸 흔들었는지 안 보인다.
+     그 단계에서 값이 갈린 칸만 살리고 끌고 간 고정값은 죽인다. */
+  const VARO=scIsBlend(r)?scBlendScan(r).varOf:null;
   let rows='';
   items.forEach((it,i)=>{
     rows+='<tr'+((hasPh&&RUN.ph.f[i]&&i)?' class="sc-phtop"':'')+'>'
@@ -4370,10 +4403,14 @@ function renderScRound(){
       +(RUN.cat.f[i]?`<td class="sc-cat" rowspan="${RUN.cat.sp[i]}">${escapeHtml(it.cat)}</td>`:'')
       +`<td class="sc-no">${escapeHtml(it.no)}</td>`
       +`<td class="sc-nm"><span data-i="${i}" data-k="name" contenteditable>${escapeHtml(it.name)}</span></td>`
-      +scCrit(r).map(k=>`<td data-i="${i}" data-c="${escapeHtml(k)}" contenteditable>${escapeHtml((it.v||{})[k]||'')}</td>`).join('')
+      +scCrit(r).map(k=>{
+          const vv=String((it.v||{})[k]||'');
+          const cls=VARO ? (((VARO[it.cat||'']||new Set()).has(k)) ? ' class="bnum hi"' : (vv?' class="bnum"':' class="bnum off"')) : '';
+          return `<td${cls} data-i="${i}" data-c="${escapeHtml(k)}" contenteditable>${escapeHtml(vv)}</td>`;
+        }).join('')
       +stages.map((s,si)=>`<td class="sc-j" style="color:${scColor((it.st||[])[si])}" data-i="${i}" data-s="${si}" contenteditable>${escapeHtml((it.st||[])[si]||'')}</td>`).join('')
       +`<td class="sc-j" style="color:${scColor(it.final)};font-weight:700" data-i="${i}" data-k="final" contenteditable>${escapeHtml(it.final||'')}</td>`
-      +(scIsBlend(r)?`<td class="sc-pk"><button class="${it.pick?'on':''}" onclick="scTogglePick(${i})" title="이 배합을 채택으로 표시">${it.pick?'●':'○'}</button></td>`:'')
+      +(scIsBlend(r)?`<td class="sc-pk"><button class="${it.pick?'on':(it.hold?'hold':'')}" onclick="scTogglePick(${i})" title="눌러서 채택 → 보류 → 해제">${it.pick?'●':(it.hold?'◐':'○')}</button></td>`:'')
       +`<td class="sc-x"><button onclick="scDelItem(${i})" title="이 줄 삭제">×</button></td>`
       +'</tr>';
   });
@@ -4412,7 +4449,7 @@ function renderScRound(){
         ${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
         ${scCrit(r).map(k=>`<th>${escapeHtml(k)}</th>`).join('')}
         ${stages.map((s,si)=>`<th class="sc-sh">${escapeHtml(s)}<button onclick="scDelStage(${si})" title="이 차수 삭제">×</button></th>`).join('')}
-        <th>${scLbl(r).fin}</th>${scIsBlend(r)?'<th title="최적으로 고른 줄">채택</th>':''}<th></th>
+        <th>${scLbl(r).fin}</th>${scIsBlend(r)?'<th title="● 채택 · ◐ 보류 · ○ 미정">채택</th>':''}<th></th>
       </tr></thead><tbody>${rows||`<tr><td colspan="99" style="text-align:center;color:var(--faint);padding:20px">${scLbl(r).one} 기록이 없습니다</td></tr>`}</tbody></table></div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px">
         <button class="bd-btn pri" onclick="scAddItem()">+ ${scLbl(r).one} 추가</button>
