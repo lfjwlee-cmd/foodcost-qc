@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203070545">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203071032">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4043,14 +4043,6 @@ function scProtoAt(key){
   return r.protoBy[key];
 }
 function scProto(pi){ return scProtoAt(scPhKey(pi===undefined?-1:pi)); }
-/* 인쇄용 — SCRND 와 무관하게 읽는다 */
-function scProtosOf(r){
-  const g=scCur(), out=[];
-  const ps=[]; ((r&&r.items)||[]).forEach(it=>{ const p=String(it.ph||'').trim(); if(p&&ps.indexOf(p)<0) ps.push(p); });
-  if(ps.length){ ps.forEach(k=>{ const p=((r.protoBy||{})[k]); out.push(p||{title:k, unit:'g', rows:[], rule:''}); }); }
-  else { const p=(r&&r.proto)||(g&&g.st.proto); if(p) out.push(p); }
-  return out;
-}
 function scProtoPreset(pi,i){
   const r=scRound(), ls=scProtoList(), pr=ls[i]; if(!r) return;
   if(!pr){ renderScRound(); return; }
@@ -4627,7 +4619,6 @@ function scPrintAll(){
       +(r.head?`<p class="hd">${escapeHtml(r.head)}</p>`:'')
       +(cc?'<table class="cc"><tbody>'+cc+'</tbody></table>':'')
       +(fl?'<ul>'+fl+'</ul>':'')
-      +scProtoBlock(r)
       +`<table><thead><tr>${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>`
       +scCrit(r).map(c=>'<th>'+escapeHtml(c)+'</th>').join('')
       +stages.map(st=>'<th>'+escapeHtml(st)+'</th>').join('')
@@ -4882,27 +4873,12 @@ function scLinkCard(r){
     <div class="sc-lnote">같은 이름으로 다시 오른 후보만 모았습니다 — 1차 스크린과 2차 완조리가 한 줄로 이어집니다</div>
   </details>`;
 }
-/* 조건 없는 결과표는 다음 사람이 재현하지 못한다 — 인쇄물에 방법을 같이 싣는다 */
-function scProtoBlock(r){
-  return scProtosOf(r).map(p=>{
-    const rows=(p.rows||[]).filter(x=>String(x.k||'').trim()||String(x.v||'').trim());
-    if(!rows.length && !String(p.rule||'').trim()) return '';
-    const u=escapeHtml(p.unit||'g');
-    const tb=rows.map(x=>'<tr><th>'+escapeHtml(x.k||'')+'</th><td>'
-        +escapeHtml(x.v||'')+(String(x.v||'').trim()?u:'')+'</td></tr>').join('');
-    return '<h2>테스트 방법 — '+escapeHtml(p.title||'')+'</h2>'
-      +(p.rule?'<p class="hd">'+escapeHtml(p.rule)+'</p>':'')
-      +(tb?'<table class="cc"><tbody>'+tb+'</tbody></table>':'');
-  }).join('');
-}
-
 function scPrint(){
   const g=scCur(), r=scRound(); if(!g||!r) return;
   const stages=r.stages||[], items=r.items||[];
   const head=`<h1>${escapeHtml(r.title||g.name)}</h1><p class="hd">${escapeHtml(r.head||'')}</p>`;
   const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
   const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
-  const pm=scProtoBlock(r);
   const RUN=scRuns(items), hasPh=RUN.hasPh;
   let body='';
   items.forEach((it,i)=>{
@@ -4933,7 +4909,6 @@ function scPrint(){
   ${head}
   ${cc?'<h2>핵심 결론</h2><table class="cc"><tbody>'+cc+'</tbody></table>':''}
   ${fl?'<h2>진행 흐름</h2><ul>'+fl+'</ul>':''}
-  ${pm}
   <h2>비교표 — 후보 ${items.length}종</h2>
   <table><thead><tr>${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
   ${scCrit(r).map(k=>'<th>'+escapeHtml(k)+'</th>').join('')}
