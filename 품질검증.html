@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203030251">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203052122">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -462,6 +462,8 @@ tailwind.config = { theme: { extend: {
           font-size:12px; line-height:1.4; vertical-align:top; }
   tr.sc-phtop td{ border-top:2px solid var(--line-strong) !important; }
   .sc-lgs{ display:block; font-weight:700; font-size:10.5px; color:#8a4b12; margin-top:2px; }
+  .sc-dupband .dim{ color:var(--muted); }
+  .sc-dupband .faint{ color:var(--faint); font-size:11.5px; }
   .sc-ltb{ min-width:560px; }
   .sc-ltb th.on,.sc-ltb td.on{ background:#fdf3ee; }
   .sc-ltb th.on{ color:#a8452c; }
@@ -4337,22 +4339,26 @@ function renderScreens(){
   renderScRound();
 }
 
-// 같은 이름은 '재시험', 접미사만 다른 같은 업체는 '같은 업체'. 결과가 갈린 건 색을 달리한다.
-function scChip(it, curDate){
+/* 중복 안내는 표 옆이 아니라 표 위에 한 번만 — 줄마다 붙으면 같은 말이 반복돼
+   정작 결과 칸을 가린다. 테스트 기록 자체에는 남기지 않는다. */
+function scDupBand(){
   const {byName, byMaker}=scDupMap();
-  const same=(byName[it.name]||[]).filter(x=>x.date!==curDate);
-  if(same.length){
-    const flip=scFlip(byName[it.name]||[]);
-    const tip=(byName[it.name]||[]).map(x=>x.date+' — '+(x.final||'-')).join(' / ');
-    return `<span class="sc-dup${flip?' flip':''}" title="${escapeHtml(tip)}">${flip?'결과 뒤집힘':'재시험'} ${scNd(byName[it.name])}회</span>`;
-  }
-  const mk=scMaker(it.name);
-  const other=(byMaker[mk]||[]).filter(x=>x.date!==curDate);
-  if(other.length && mk!==it.name){
-    const tip=(byMaker[mk]||[]).map(x=>x.date+' '+x.name+' — '+(x.final||'-')).join(' / ');
-    return `<span class="sc-dup mk" title="${escapeHtml(tip)}">같은 업체 ${(byMaker[mk]||[]).length}</span>`;
-  }
-  return '';
+  const ds=k=>escapeHtml(String(k.date||'').slice(5));
+  const flips=Object.keys(byName).filter(k=>scNd(byName[k])>1 && scFlip(byName[k]));
+  const reps =Object.keys(byName).filter(k=>scNd(byName[k])>1 && !scFlip(byName[k]));
+  const mkn={};
+  Object.keys(byMaker).forEach(m=>{
+    const ns=[]; byMaker[m].forEach(x=>{ if(ns.indexOf(x.name)<0) ns.push(x.name); });
+    if(ns.length>1) mkn[m]=ns;                 // 같은 업체 이름으로 여러 후보가 올랐다
+  });
+  const mks=Object.keys(mkn);
+  if(!flips.length && !reps.length && !mks.length) return '';
+  const gap=n=>n?' style="margin-top:6px"':'';
+  return `<div class="bd-card sc-dupband">
+    ${flips.length?`<div><b>회차마다 결과가 갈린 후보 ${flips.length}종</b> — ${flips.map(k=>escapeHtml(k)+' ('+byName[k].map(x=>ds(x)+' '+escapeHtml(x.final||'-')).join(' → ')+')').join(' · ')}</div>`:''}
+    ${reps.length?`<div${gap(flips.length)} class="dim">다시 시험한 후보 ${reps.length}종 — ${reps.map(k=>escapeHtml(k)+' '+scNd(byName[k])+'회').join(', ')}</div>`:''}
+    ${mks.length?`<div${gap(flips.length||reps.length)} class="faint">같은 업체에서 여러 후보 — ${mks.map(m=>escapeHtml(m)+' ('+mkn[m].map(n=>escapeHtml(n)).join(', ')+')').join(' · ')}</div>`:''}
+  </div>`;
 }
 function renderScRound(){
   const host=document.getElementById('scBody'); if(!host) return;
@@ -4374,7 +4380,7 @@ function renderScRound(){
       +(hasPh?(RUN.ph.f[i]?`<td class="sc-ph" rowspan="${RUN.ph.sp[i]}">${escapeHtml(it.ph||'-')}</td>`:''):'')
       +(RUN.cat.f[i]?`<td class="sc-cat" rowspan="${RUN.cat.sp[i]}">${escapeHtml(it.cat)}</td>`:'')
       +`<td class="sc-no">${escapeHtml(it.no)}</td>`
-      +`<td class="sc-nm"><span data-i="${i}" data-k="name" contenteditable>${escapeHtml(it.name)}</span>${scChip(it, r.date)}</td>`
+      +`<td class="sc-nm"><span data-i="${i}" data-k="name" contenteditable>${escapeHtml(it.name)}</span></td>`
       +scCrit(r).map(k=>`<td data-i="${i}" data-c="${escapeHtml(k)}" contenteditable>${escapeHtml((it.v||{})[k]||'')}</td>`).join('')
       +stages.map((s,si)=>`<td class="sc-j" style="color:${scColor((it.st||[])[si])}" data-i="${i}" data-s="${si}" contenteditable>${escapeHtml((it.st||[])[si]||'')}</td>`).join('')
       +`<td class="sc-j" style="color:${scColor(it.final)};font-weight:700" data-i="${i}" data-k="final" contenteditable>${escapeHtml(it.final||'')}</td>`
@@ -4401,14 +4407,7 @@ function renderScRound(){
 
     ${pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:''}
 
-    ${(()=>{ const {byName}=scDupMap();
-      const flips=Object.keys(byName).filter(k=>scNd(byName[k])>1 && scFlip(byName[k]));
-      const reps =Object.keys(byName).filter(k=>scNd(byName[k])>1 && !scFlip(byName[k]));
-      if(!flips.length && !reps.length) return '';
-      return `<div class="bd-card sc-dupband">
-        ${flips.length?`<div><b>회차마다 결과가 갈린 후보 ${flips.length}종</b> — ${flips.map(k=>escapeHtml(k)+' ('+byName[k].map(x=>x.date.slice(5)+' '+(x.final||'-')).join(' → ')+')').join(' · ')}</div>`:''}
-        ${reps.length?`<div style="margin-top:${flips.length?'6px':'0'};color:var(--muted)">다시 시험한 후보 ${reps.length}종 — ${reps.map(k=>escapeHtml(k)).join(', ')}</div>`:''}
-      </div>`; })()}
+    ${scDupBand()}
 
     ${concl?`<details class="bd-card sc-det" open><summary>핵심 결론</summary>
       <table class="sc-cc"><tbody>${concl}</tbody></table></details>`:''}
