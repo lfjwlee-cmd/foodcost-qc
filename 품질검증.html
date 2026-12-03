@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203233037">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203233314">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -464,6 +464,8 @@ tailwind.config = { theme: { extend: {
   .sc-pbar input[type=number]{ width:74px; border:1.5px solid var(--line); border-radius:8px;
                                padding:6px 8px; font-size:13px; font-weight:700; }
   .sc-pnote{ font-size:11.5px; color:var(--faint); }
+  .sc-pdig{ font-weight:600; font-size:11.5px; color:var(--faint); margin-left:9px;
+            font-variant-numeric:tabular-nums; }
   .sc-psel{ border:1.5px solid var(--line); border-radius:8px; padding:5px 8px; font-size:12.5px;
             font-weight:700; background:#fff; max-width:200px; }
   .sc-ptit{ flex:1; min-width:150px; border-color:var(--line) !important; }
@@ -4133,12 +4135,23 @@ function scProtoRow(pi,i,f,val){
 }
 function scProtoAdd(pi){ const p=scProto(pi); if(!p)return; p.rows.push({k:'',v:''}); renderScRound(); scTouch(); }
 function scProtoDel(pi,i){ const p=scProto(pi); if(!p)return; p.rows.splice(i,1); renderScRound(); scTouch(); }
+/* 단계가 늘면 같은 재료표가 두 번 세 번 찍혀 결론이 화면 밖으로 밀린다.
+   앞 단계와 재료표가 같으면 '…와 같음' 으로만 적는다. */
 function scProtoCards(){
   const r=scRound(); if(!r) return '';
   const ps=scPhases(r);
-  return ps.length ? ps.map((nm,pi)=>scProtoCard(pi)).join('') : scProtoCard(-1);
+  if(!ps.length) return scProtoCard(-1);
+  const seen=[];
+  return ps.map((nm,pi)=>{
+    const p=scProto(pi);
+    const filled=((p&&p.rows)||[]).filter(x=>String(x.k||'').trim()||String(x.v||'').trim());
+    const sig=filled.length?JSON.stringify(filled):'';
+    const same=sig?seen.find(x=>x.sig===sig):null;
+    seen.push({sig:sig, title:(p&&p.title)||nm});
+    return scProtoCard(pi, same?same.title:null);
+  }).join('');
 }
-function scProtoCard(pi){
+function scProtoCard(pi, sameAs){
   if(pi===undefined) pi=-1;
   const p=scProto(pi); if(!p) return '';
   const rows=p.rows.map((r,i)=>`<tr data-pr="${i}">`
@@ -4151,8 +4164,13 @@ function scProtoCard(pi){
   const lb=(pi>=0)?('단계 '+(pi+1)):'이 회차 방법';
   const foot=(pi>=0)?'이 단계의 방법입니다 — 이름을 고치면 비교표의 단계 칸도 같이 바뀝니다'
                     :'이 회차의 방법입니다 — 새 회차를 만들면 직전 회차 방법을 그대로 물려받습니다';
-  const hasRows=(p.rows||[]).some(x=>String(x.k||'').trim()||String(x.v||'').trim());
-  return `<details class="bd-card sc-det sc-proto"${hasRows?' open':''}><summary>테스트 방법 — ${escapeHtml(p.title||'')}${hasRows?'':' <span style="font-weight:600;color:var(--faint)">— 조건 미기록</span>'}</summary>
+  /* 펼친 채로 두면 12줄짜리 표가 화면을 먹는다 — 접어 두고 머리줄에 숫자를 몇 개 보여 준다. */
+  const filled=(p.rows||[]).filter(x=>String(x.k||'').trim()||String(x.v||'').trim());
+  const dig=filled.length
+    ? filled.slice(0,3).map(x=>escapeHtml(x.k||'')+' '+escapeHtml(x.v||'')).join(' · ')
+      +(filled.length>3?' … '+filled.length+'개':'')
+    : '조건 미기록';
+  return `<details class="bd-card sc-det sc-proto"><summary>테스트 방법 — ${escapeHtml(p.title||'')}<span class="sc-pdig">${sameAs?escapeHtml(sameAs)+'와 같음 · ':''}${dig}</span></summary>
     <div class="sc-pbar">
       <label class="sc-lb">${escapeHtml(lb)}</label>
       <select class="sc-psel" onchange="scProtoPreset(${pi},parseInt(this.value,10))">${sel}</select>
@@ -4454,7 +4472,6 @@ function renderScRound(){
     ${scBlendBand(r)}
     ${scMixCard(r)}
     ${scIngCard(r)}
-    ${scProtoCards()}
 
     ${pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:''}
 
@@ -4466,6 +4483,8 @@ function renderScRound(){
         <span style="font-size:11px;color:var(--faint);margin-left:8px">칸을 눌러 바로 고칠 수 있습니다 — 왼쪽 구분, 가운데 내용, 오른쪽 판정</span></div>
     </details>
     ${flow?`<details class="bd-card sc-det"><summary>진행 흐름</summary><ul class="sc-fl">${flow}</ul></details>`:''}
+
+    ${scProtoCards()}
 
     <div class="bd-card" style="padding:13px 13px 15px">
       <div class="bd-h" style="margin-bottom:10px">비교표
