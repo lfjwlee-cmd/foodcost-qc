@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203235529">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203235806">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3783,6 +3783,7 @@ function scBlendNext(r){
     const lastHas=has.lastIndexOf(true);
     if(lastHas<0) return;                       // 한 번도 안 쓴 칸
     if(lastHas===has.length-1) return;          // 끝까지 쓰고 있다 (중간에 더한 재료 포함)
+    if((((sc.by[k]||{}).holds)||[]).length) return;   // 보류는 '뺀' 게 아니다 — 위에서 이미 보류로 알렸다
     const after=has.length-1-lastHas, inN=has.filter(Boolean).length;
     /* 뺀 이유를 이미 결과 칸에 적어 뒀으면 경고가 아니다. 한 화면에서
        "이유가 여기 있다" 와 "왜 뺐는지 모르겠다" 가 같이 뜨면 기록을 못 믿는다. */
@@ -3855,6 +3856,7 @@ function scFoldOn(key){ const r=scRound(); return !(((r&&r.fold)||{})[key]); }
 function scFoldSet(key, open){
   const r=scRound(); if(!r) return;
   r.fold=r.fold||{};
+  if((!r.fold[key])===(!!open)) return;   // 렌더 직후 한 번 튀는 toggle — 이걸 저장하면 열어만 봐도 수정일이 바뀐다
   if(open) delete r.fold[key]; else r.fold[key]=1;
   scTouch();
 }
