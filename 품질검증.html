@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203071032">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203074410">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -334,6 +334,12 @@ tailwind.config = { theme: { extend: {
   .sc-det summary{ font-size:13px; font-weight:800; color:var(--ink); cursor:pointer; }
   .sc-cc{ width:100%; border-collapse:collapse; margin-top:9px; font-size:12px; }
   .sc-cc td{ border-top:1px solid var(--line); padding:6px 5px; vertical-align:top; }
+  .sc-cc td.cc-k{ font-weight:700; white-space:nowrap; width:150px; }
+  .sc-cc td.cc-r{ font-weight:700; white-space:nowrap; width:112px; }
+  .sc-cc td[contenteditable]:focus{ outline:2px solid var(--accent); outline-offset:-2px; background:#fff; white-space:normal; }
+  .sc-cc td.sc-x{ width:26px; padding:4px 0; }
+  .sc-cc td.sc-x button{ border:0; background:none; color:var(--faint); cursor:pointer; font-size:13px; line-height:1; }
+  .sc-cc td.sc-x button:hover{ color:var(--bad); }
   .sc-fl{ margin:9px 0 0; padding-left:17px; font-size:12px; color:var(--muted); }
   .sc-fl li{ margin-bottom:3px; }
   .sc-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
@@ -4349,8 +4355,11 @@ function renderScRound(){
   const items=r.items||[];
   const cats=[]; items.forEach(it=>{ if(!cats.includes(it.cat)) cats.push(it.cat); });
 
-  const concl=(r.concl||[]).map(c=>`<tr><td style="font-weight:700;white-space:nowrap">${escapeHtml(c.k)}</td>`
-    +`<td>${escapeHtml(c.v)}</td><td style="white-space:nowrap;font-weight:700;color:${scColor(c.r)}">${escapeHtml(c.r)}</td></tr>`).join('');
+  const concl=(r.concl||[]).map((c,ci)=>`<tr>`
+    +`<td class="cc-k" data-cc="${ci}" data-ck="k" contenteditable>${escapeHtml(c.k||'')}</td>`
+    +`<td data-cc="${ci}" data-ck="v" contenteditable>${escapeHtml(c.v||'')}</td>`
+    +`<td class="cc-r" style="color:${scColor(c.r)}" data-cc="${ci}" data-ck="r" contenteditable>${escapeHtml(c.r||'')}</td>`
+    +`<td class="sc-x"><button onclick="scConclDel(${ci})" title="이 줄 삭제">&times;</button></td></tr>`).join('');
   const flow=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
 
   const RUN=scRuns(items), hasPh=RUN.hasPh;
@@ -4389,8 +4398,11 @@ function renderScRound(){
 
     ${scDupBand()}
 
-    ${concl?`<details class="bd-card sc-det" open><summary>핵심 결론</summary>
-      <table class="sc-cc"><tbody>${concl}</tbody></table></details>`:''}
+    <details class="bd-card sc-det"${concl?' open':''}><summary>핵심 결론${concl?'':' <span style="font-weight:600;color:var(--faint)">— 아직 없음</span>'}</summary>
+      ${concl?`<table class="sc-cc"><tbody>${concl}</tbody></table>`:''}
+      <div style="margin-top:10px"><button class="bd-btn" onclick="scConclAdd()">+ 결론 추가</button>
+        <span style="font-size:11px;color:var(--faint);margin-left:8px">칸을 눌러 바로 고칠 수 있습니다 — 왼쪽 구분, 가운데 내용, 오른쪽 판정</span></div>
+    </details>
     ${flow?`<details class="bd-card sc-det"><summary>진행 흐름</summary><ul class="sc-fl">${flow}</ul></details>`:''}
 
     <div class="bd-card" style="padding:13px 13px 15px">
@@ -4679,11 +4691,18 @@ function scPrintAll(){
 /* 입력을 한 군데서 받는다. 인라인 onclick 에 값을 끼워 넣으면 따옴표에서 조용히 깨진다. */
 function scBind(){
   const host=document.getElementById('scBody'); if(!host) return;
-  host.querySelectorAll('[data-k],[data-c],[data-s]').forEach(el=>{
+  host.querySelectorAll('[data-k],[data-c],[data-s],[data-cc]').forEach(el=>{
     const ev=(el.tagName==='INPUT')?'change':'blur';
     el.addEventListener(ev,()=>{
       const r=scRound(); if(!r) return;
       const val=(el.tagName==='INPUT')?el.value:el.textContent.trim();
+      if(el.hasAttribute('data-cc')){                       // 핵심 결론
+        const c=(r.concl||[])[+el.getAttribute('data-cc')]; if(!c) return;
+        const f=el.getAttribute('data-ck');
+        c[f]=val;
+        if(f==='r') el.style.color=scColor(val);            // 판정 색을 바로 되비친다
+        scTouch(); return;
+      }
       const i=el.getAttribute('data-i');
       if(i===null){ r[el.getAttribute('data-k')]=val; }
       else{
@@ -4695,6 +4714,23 @@ function scBind(){
       scTouch();
     });
   });
+}
+
+function scConclAdd(){
+  const r=scRound(); if(!r) return;
+  r.concl=r.concl||[]; r.concl.push({k:'', v:'', r:''});
+  renderScRound(); scTouch();
+  const tds=document.querySelectorAll('.sc-cc [data-ck="k"]');
+  const last=tds[tds.length-1]; if(last) last.focus();
+}
+/* 빈 줄은 묻지 않고 지운다. 적어 둔 게 있으면 한 번 묻는다 —
+   결론은 되돌릴 데가 없어서 잘못 지우면 그대로 사라진다. */
+function scConclDel(i){
+  const r=scRound(); if(!r||!r.concl||!r.concl[i]) return;
+  const c=r.concl[i];
+  const has=(String(c.k||'')+String(c.v||'')+String(c.r||'')).trim();
+  if(has && !confirm('이 결론 줄을 지웁니다 — '+(String(c.k||'').trim()||'(구분 없음)'))) return;
+  r.concl.splice(i,1); renderScRound(); scTouch();
 }
 
 function scTouch(){
