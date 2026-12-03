@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203052554">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203065342">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4907,15 +4907,6 @@ function scLinkCard(r){
     <div class="sc-lnote">같은 이름으로 다시 오른 후보만 모았습니다 — 1차 스크린과 2차 완조리가 한 줄로 이어집니다</div>
   </details>`;
 }
-function scLinkBlock(r){
-  const L=scLink(r); if(!L) return '';
-  const head=L.cols.map(c=>'<th>'+escapeHtml(c.lab)+(c.sub?'<br>'+escapeHtml(c.sub):'')+'</th>').join('');
-  const body=L.rows.map(w=>'<tr><td class="ct">'+escapeHtml(w.cat||'-')+'</td><td class="nm">'+escapeHtml(w.name)+'</td>'
-    +L.cols.map(c=>{ const v=w.by[c.key]; return '<td>'+(v===undefined?'·':escapeHtml(v||'-'))+'</td>'; }).join('')+'</tr>').join('');
-  return '<h2>회차 잇기 — 이 회차 후보가 다른 회차에서 받은 판정</h2>'
-    +'<table><thead><tr><th>구분</th><th>후보</th>'+head+'</tr></thead><tbody>'+body+'</tbody></table>';
-}
-
 /* 조건 없는 결과표는 다음 사람이 재현하지 못한다 — 인쇄물에 방법을 같이 싣는다 */
 function scProtoBlock(r){
   return scProtosOf(r).map(p=>{
@@ -4973,7 +4964,6 @@ function scPrint(){
   ${scCrit(r).map(k=>'<th>'+escapeHtml(k)+'</th>').join('')}
   ${stages.map(s=>'<th>'+escapeHtml(s)+'</th>').join('')}
   <th>${scLbl(r).fin}</th></tr></thead><tbody>${body}</tbody></table>
-  ${scLinkBlock(r)}
   </body></html>`);
   w.document.close(); setTimeout(()=>{ try{ w.print(); }catch(e){} }, 400);
 }
