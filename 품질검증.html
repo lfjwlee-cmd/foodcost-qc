@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203232509">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203232705">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3644,7 +3644,7 @@ const SC_BLEND_ING=['분말','맛소금','전분','후추','바이오핵산','�
 function scIsBlend(r){ return !!(r && Array.isArray(r.ing) && r.ing.length); }
 function scCrit(r){ if(r===undefined) r=scRound(); return scIsBlend(r)?r.ing:SC_CRIT; }
 function scLbl(r){ return scIsBlend(r)
-  ? {cat:'단계', name:'방법', fin:'결과', one:'시식', many:'시식'}
+  ? {cat:'차수', name:'방법', fin:'결과', one:'시식', many:'시식'}   /* 단계(ph) 열과 이름이 겹쳐 표에 '단계' 가 둘로 보였다 */
   : {cat:'구분', name:'후보', fin:'최종 판정', one:'후보', many:'후보'}; }
 
 /* 배합 회차의 재료 칸 편집. 이름을 바꾸면 적어 둔 값도 같이 옮긴다 —
