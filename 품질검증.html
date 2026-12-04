@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261203235806">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261203235959">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4113,8 +4113,11 @@ function scStarchFit(pi){
   if(!used.length) return null;                 // 아직 아무것도 안 적은 단계는 말하지 않는다
   const inBlend=used.some(it=>{ const v=String((it.v||{})[key]||'').trim(); return v && v!=='-'; });
   const p=scProto(pi)||{};
+  if(!(p.rows||[]).some(x=>String(x.v||'').trim())) return null;   // 조건 미기록 — 어긋났다 할 근거가 없다
+  const cook=/완조리/.test(String(p.title||''));
   const adds=(p.rows||[]).some(x=>/전분/.test(String(x.k||'')) && String(x.v||'').trim());
-  return {key:key, inBlend:inBlend, adds:adds, ok:(inBlend!==adds)};
+  if(cook && !inBlend) return null;                                // 완조리가 전분을 따로 타는 건 정상이다
+  return {key:key, inBlend:inBlend, adds:adds, cook:cook, ok:(inBlend!==adds)};
 }
 function scProtoFix(pi){
   const fit=scStarchFit(pi); if(!fit) return;
@@ -4228,7 +4231,7 @@ function scProtoCard(pi, sameAs){
     ? `<p class="sc-mixw">${escapeHtml(fit.key)+scJ(fit.key,'이','가')} ${fit.inBlend
         ? '배합 안에 들어 있는데 이 기준은 '+escapeHtml(fit.key)+scJ(fit.key,'을','를')+' 또 따로 탑니다 — 두 번 들어갑니다.'
         : '배합에서 빠졌는데 이 기준은 '+escapeHtml(fit.key)+scJ(fit.key,'을','를')+' 안 탑니다 — 완조리처럼 걸쭉해지지 않아 맛이 다르게 납니다.'}
-      <button class="bd-btn" onclick="scProtoFix(${pi})" style="margin-left:7px">맞는 기준으로 바꾸기</button></p>`
+      ${fit.cook?'':`<button class="bd-btn" onclick="scProtoFix(${pi})" style="margin-left:7px">맞는 기준으로 바꾸기</button>`}</p>`
     : '';
   const filled=(p.rows||[]).filter(x=>String(x.k||'').trim()||String(x.v||'').trim());
   const dig=filled.length
