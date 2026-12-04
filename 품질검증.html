@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204021121">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204021305">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -536,7 +536,7 @@ tailwind.config = { theme: { extend: {
   .sc-pk button{ background:none; border:none; cursor:pointer; font-size:14px; color:var(--line-strong); }
   .sc-pk button.on{ color:var(--good); }
   .sc-pk button.hold{ color:var(--warn); }
-  .sc-tj-hd{ font-weight:700; font-size:11.5px; color:var(--warn); margin-top:3px; }
+  .sc-tj-hd{ font-weight:700; font-size:11.5px; color:var(--warn); }
   .sc-mixh{ font-size:11.5px; color:var(--warn); margin-top:8px; line-height:1.6; }
   .sc-mixw{ font-size:11.5px; color:var(--bad); font-weight:700; margin-top:8px; line-height:1.6; }
   .sc-mixtb tbody tr.gone th,.sc-mixtb tbody tr.gone td{ color:var(--bad); text-decoration:line-through; }
@@ -3926,12 +3926,14 @@ function scBlendBand(r, brief){
   if(!scIsBlend(r)) return '';
   const sc=scBlendScan(r); if(!sc.items.length) return '';
   const moved=sc.ing.filter(k=>sc.by[k].moved);
-  const traj=moved.map(k=>{
+  /* 결론 모드에서는 궤적을 뺀다 — 결정 띠와 결론 초안이 이미 같은 말을 하고 있다.
+     같은 사실을 세 군데서 말하면 읽는 사람은 세 개가 다른 얘기인 줄 알고 다 읽는다. */
+  const traj=brief?'':moved.map(k=>{
     const b=sc.by[k];
     const seen=[...new Set(b.vals.map(x=>x.v))].join(' · ');
     const pk=b.picks.map(p=>p.v+' <span class="sc-tj-h">('+scHowWord(p.how)+')</span>').join(' → ');
     const hd=(b.holds||[]).length
-      ? '<div class="sc-tj-hd">보류 '+b.holds.map(h=>escapeHtml(h.v)).join(' · ')+'</div>' : '';
+      ? '<span class="sc-tj-hd">보류 '+b.holds.map(h=>escapeHtml(h.v)).join(' · ')+'</span>' : '';
     const cell=pk||(hd?'':'<span class="sc-tj-h">채택 없음</span>');
     return '<tr><th>'+escapeHtml(k)+'</th><td>'+escapeHtml(seen)+'</td><td class="sc-tj-p">'+cell+hd+'</td></tr>';
   }).join('');
@@ -4693,7 +4695,7 @@ function renderScRound(){
     rows+='<tr'+((hasPh&&RUN.ph.f[n]&&n)?' class="sc-phtop"':'')+'>'
       +(hasPh?(RUN.ph.f[n]?`<td class="sc-ph" rowspan="${RUN.ph.sp[n]}">${escapeHtml(it.ph||'-')}</td>`:''):'')
       +(RUN.cat.f[n]?`<td class="sc-cat" rowspan="${RUN.cat.sp[n]}">${escapeHtml(it.cat)}</td>`:'')
-      +`<td class="sc-no">${escapeHtml(it.no)}</td>`
+      +(BR?'':`<td class="sc-no">${escapeHtml(it.no)}</td>`)
       +`<td class="sc-nm"><span data-i="${i}" data-k="name"${CE}>${escapeHtml(it.name)}</span></td>`
       +(SHOWV?scCrit(r).map(k=>{
           const vv=String((it.v||{})[k]||'');
@@ -4770,7 +4772,7 @@ function renderScRound(){
         <span style="font-weight:600;color:var(--line-strong)">${BR?('결과·채택이 있는 줄만'+(hidN?' — '+hidN+'줄 접음':'')):(scIsBlend(r)?'한 줄이 시식 한 번입니다':'한 줄이 후보 하나입니다')}</span>
         ${ED?'<span class="sc-keyh"><b>Tab</b> 옆 칸 · <b>Enter</b> 아래 칸 · <b>Esc</b> 빠져나가기</span>':''}</div>
       <div class="sc-wrap"><table class="sc-tb${scIsBlend(r)?' sc-btb':''}" id="scTable"><thead><tr>
-        ${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
+        ${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th>${BR?'':'<th>No.</th>'}<th>${scLbl(r).name}</th>
         ${SHOWV?scCrit(r).map(k=>`<th>${escapeHtml(k)}</th>`).join(''):''}
         ${stages.map((s,si)=>`<th class="sc-sh">${escapeHtml(s)}${ED?`<button onclick="scDelStage(${si})" title="이 차수 삭제">×</button>`:''}</th>`).join('')}
         <th>${scLbl(r).fin}</th>${scIsBlend(r)?'<th title="● 채택 · ◐ 보류 · ○ 미정">채택</th>':''}${ED?'<th></th>':''}
