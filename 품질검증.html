@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204020414">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204021121">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -578,6 +578,24 @@ tailwind.config = { theme: { extend: {
   .sc-pk span{ font-size:13px; } .sc-pk span.on{ color:var(--good); } .sc-pk span.hold{ color:var(--warn); }
   .sc-rule-ro{ font-size:12px; color:var(--muted); line-height:1.65; margin:4px 0 0; }
   .sc-mixro{ font-size:13px; color:var(--accent); font-weight:800; }
+  /* 결정 한 줄 띠 */
+  .sc-vl{ display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
+  .sc-vl span{ font-size:12.5px; font-weight:700; padding:4px 10px; border-radius:7px; line-height:1.5; }
+  .sc-vl span b{ font-weight:800; margin-right:5px; opacity:.72; }
+  .sc-vl .vl-g{ background:#e9f3ec; color:#226b43; } .sc-vl .vl-w{ background:#fdf4e4; color:#8a6418; }
+  .sc-vl .vl-d{ background:#f1efec; color:#6f6b64; } .sc-vl .vl-b{ background:#fbeae8; color:#8f2f26; }
+  /* 결론 초안 — 사람이 확인하기 전이라는 걸 눈으로 알게 */
+  .sc-ccdt{ font-weight:700; font-size:11.5px; color:var(--warn); }
+  .sc-ccdh{ font-size:11.5px; color:var(--warn); margin:4px 0 7px; line-height:1.6; }
+  .sc-ccd{ opacity:.82; }
+  .sc-ccd td{ border-left:2px solid var(--warn); border-left-width:0; }
+  .sc-ccd tr td:first-child{ border-left:2px solid #e8c88a; }
+  .sc-vhid{ font-size:11.5px; color:var(--faint); text-align:center; margin:2px 0 12px; }
+  .sc-wpip{ font-size:10.5px; font-weight:800; color:#fff; background:var(--bad);
+            border-radius:5px; padding:1px 6px; margin-left:7px; vertical-align:1px; }
+  .sc-nowpip{ font-size:10.5px; font-weight:800; color:#fff; background:var(--accent);
+              border-radius:5px; padding:1px 6px; margin-right:7px; vertical-align:1px; }
+  .sc-proto.now{ border-color:var(--accent); box-shadow:0 0 0 2px rgba(193,85,58,.10); }
   .sc-span{ font-size:11.5px; font-weight:700; color:var(--muted); background:var(--field);
             border:1px solid var(--line); border-radius:6px; padding:3px 8px; white-space:nowrap;
             font-variant-numeric:tabular-nums; cursor:help; }
@@ -3715,6 +3733,69 @@ function scNum(v){ const n=parseFloat(String(v==null?'':v).replace(/[^0-9.\-]/g,
 function scHow(it){ return /완조리/.test(String(it.name||'')) ? 'cook' : 'screen'; }
 function scHowWord(h){ return h==='cook' ? '1인 완조리' : '스크리닝'; }
 
+/* 뺀 재료를 한 군데서만 센다. 궤적·결론 초안·경고가 따로 세면 셋이 서로 다른 말을 한다. */
+function scDropped(sc){
+  const used=sc.items.filter(it=>sc.ing.some(k=>{ const v=String((it.v||{})[k]||'').trim(); return v && v!=='-'; }));
+  const out=[];
+  sc.ing.forEach(k=>{
+    if(((sc.by[k]||{}).holds||[]).length) return;      // 보류는 뺀 게 아니다
+    const has=used.map(it=>{ const v=String((it.v||{})[k]||'').trim(); return !!v && v!=='-'; });
+    const last=has.lastIndexOf(true);
+    if(last<0 || last===has.length-1) return;
+    const why=used.filter(it=>{ const f=String(it.final||'');
+      return f.indexOf(k)>=0 && /제외|제거|뺐|뺀|빼고|빼기|내림|삭제/.test(f); })[0];
+    out.push({k:k, why:why?String(why.final||'').trim():'', cat:why?String(why.cat||''):'',
+              inN:has.filter(Boolean).length, outN:has.length-1-last});
+  });
+  return out;
+}
+
+/* 결정을 한 줄로. 윗분이 30초에 알고 싶은 건 수준 네 개가 아니라 '그래서 뭘 쓰기로 했나' 다. */
+function scVerdictLine(r){
+  if(!scIsBlend(r)) return null;
+  const sc=scBlendScan(r); if(!sc.items.length) return null;
+  const fixed=[], held=[], open=[];
+  sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
+    const b=sc.by[k];
+    if(b.picks.length) fixed.push(k+' '+b.picks[b.picks.length-1].v);
+    else if((b.holds||[]).length) held.push(k+' '+b.holds.map(h=>h.v).join('/'));
+    else open.push(k);
+  });
+  const dropped=scDropped(sc).map(d=>d.k);
+  if(!fixed.length && !held.length && !open.length && !dropped.length) return null;
+  return {fixed:fixed, held:held, open:open, dropped:dropped};
+}
+
+/* 핵심 결론 초안. 몰래 채워 넣지 않는다 — 사람이 안 읽은 문장이 보고서가 되면 안 된다.
+   보여 주고, 사람이 눌러야 들어간다. */
+function scConclDraft(r){
+  if(!scIsBlend(r)) return [];
+  const sc=scBlendScan(r); if(!sc.items.length) return [];
+  const out=[];
+  sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
+    const b=sc.by[k], seen=b.uniq.join(' · ');
+    if(b.picks.length){
+      const p=b.picks[b.picks.length-1];
+      out.push({k:k, v:seen+' 를 보고 '+p.v+' 로 정했다 ('+scHowWord(p.how)+')', r:String(p.v)});
+    }else if((b.holds||[]).length){
+      out.push({k:k, v:seen+' 중 '+b.holds.map(h=>h.v).join(' · ')+' 두 안이 갈려 아직 안 정했다', r:'보류'});
+    }else{
+      out.push({k:k, v:seen+' 를 봤으나 채택을 안 정했다', r:'미정'});
+    }
+  });
+  scDropped(sc).forEach(d=>{
+    out.push({k:d.k, v:(d.why||(d.cat?d.cat+' 에서 뺐다':'도중에 뺐다'))+' — 앞 '+d.inN+'줄은 넣은 조건이다', r:'제외'});
+  });
+  return out;
+}
+function scConclUseDraft(){
+  const r=scRound(); if(!r) return;
+  const d=scConclDraft(r); if(!d.length){ toast('초안을 만들 재료가 없습니다'); return; }
+  if((r.concl||[]).length && !confirm('지금 적힌 결론 '+r.concl.length+'줄을 초안으로 덮어씁니다.')) return;
+  r.concl=d; renderScRound(); scTouch();
+  toast('초안을 넣었습니다 — 문장은 꼭 손보세요');
+}
+
 /* 재료별로 '흔든 값' 과 '채택한 값' 을 모은다. 궤적·제안·확정 배합이 전부 여기서 나온다. */
 function scBlendScan(r){
   const ing=scCrit(r), items=(r.items||[]).filter(it=>String(it.name||'').trim()||Object.keys(it.v||{}).length);
@@ -3911,7 +3992,7 @@ function scMixCard(r){
     +`<td class="num">${tot?(Math.round(x.n/tot*1000)/10):'-'}</td>`
     +`<td class="num">${f?(Math.round(x.n*f*10)/10):'-'}</td></tr>`).join('');
   return `<details class="bd-card sc-mix sc-det"${scFoldOn('mix')?' open':''} ontoggle="scFoldSet('mix',this.open)">
-    <summary>확정 배합<span class="sc-pdig">채택한 마지막 줄 — ${escapeHtml(row.cat||'')} · ${escapeHtml(row.name||'')}</span></summary>
+    <summary>확정 배합${(gnote||hnote)?'<span class="sc-wpip">주의</span>':''}<span class="sc-pdig">채택한 마지막 줄 — ${escapeHtml(row.cat||'')} · ${escapeHtml(row.name||'')}</span></summary>
     <div class="sc-mixbar">
       <span class="sc-lb">1인 기준</span>
       ${scEd()?`<select class="fld fld-sm" style="width:130px" onchange="scMixSet('k',this.value)">
@@ -4222,6 +4303,15 @@ function scProtoCards(){
   const r=scRound(); if(!r) return '';
   const ps=scPhases(r);
   if(!ps.length) return scProtoCard(-1);
+  /* 방법 카드가 셋인데 오늘 뭘 쓰는지 표시가 없으면 신입은 아무것도 못 한다.
+     '결과가 아직 안 적힌 줄이 있는 첫 단계' 가 지금 할 일이다. */
+  const nextPh=(function(){
+    for(let i=0;i<ps.length;i++){
+      const its=(r.items||[]).filter(it=>String(it.ph||'')===ps[i]);
+      if(its.some(it=>!String(it.final||'').trim())) return ps[i];
+    }
+    return null;
+  })();
   const seen=[];
   return ps.map((nm,pi)=>{
     const p=scProto(pi);
@@ -4229,10 +4319,10 @@ function scProtoCards(){
     const sig=filled.length?JSON.stringify(filled):'';
     const same=sig?seen.find(x=>x.sig===sig):null;
     seen.push({sig:sig, title:(p&&p.title)||nm});
-    return scProtoCard(pi, same?same.title:null);
+    return scProtoCard(pi, same?same.title:null, nm===nextPh);
   }).join('');
 }
-function scProtoCard(pi, sameAs){
+function scProtoCard(pi, sameAs, isNext){
   if(pi===undefined) pi=-1;
   const p=scProto(pi); if(!p) return '';
   const ED=scEd();
@@ -4262,7 +4352,7 @@ function scProtoCard(pi, sameAs){
     ? filled.slice(0,3).map(x=>escapeHtml(x.k||'')+' '+escapeHtml(x.v||'')).join(' · ')
       +(filled.length>3?' … '+filled.length+'개':'')
     : '조건 미기록';
-  return `<details class="bd-card sc-det sc-proto"${SCVIEW==='all'?' open':''}><summary>테스트 방법 — ${escapeHtml(p.title||'')}<span class="sc-pdig">${sameAs?escapeHtml(sameAs)+'와 같음 · ':''}${dig}</span></summary>
+  return `<details class="bd-card sc-det sc-proto${isNext?' now':''}"${(SCVIEW==='all'||isNext)?' open':''}><summary>${isNext?'<span class="sc-nowpip">지금 할 것</span>':''}테스트 방법 — ${escapeHtml(p.title||'')}<span class="sc-pdig">${sameAs?escapeHtml(sameAs)+'와 같음 · ':''}${dig}</span></summary>
     ${ED?`<div class="sc-pbar">
       <label class="sc-lb">${escapeHtml(lb)}</label>
       <select class="sc-psel" onchange="scProtoPreset(${pi},parseInt(this.value,10))">${sel}</select>
@@ -4465,6 +4555,12 @@ function scSpan(r){
   return {from:from, to:to, upd:String(r.upd||'')};
 }
 function scMdDot(d){ return String(d||'').slice(5).replace('-','.'); }
+/* 날짜 칩이 생긴 뒤로 작성 줄의 '테스트일 …' 과 날짜가 두 번 나온다. 끝 날짜도 서로 안 맞는다.
+   저장값은 건드리지 않고 보여 줄 때만 그 토막을 뺀다 — 작성 모드에서는 원문 그대로 고칠 수 있다. */
+function scHeadTxt(r){
+  return String((r&&r.head)||'').split('|').map(x=>x.trim())
+    .filter(x=>x && !/^테스트일/.test(x)).join(' | ');
+}
 function scSpanTxt(r){
   const sp=scSpan(r); if(!sp) return String((r&&r.date)||'');
   return sp.from===sp.to ? scMdDot(sp.from) : scMdDot(sp.from)+' ~ '+scMdDot(sp.to);
@@ -4582,15 +4678,21 @@ function renderScRound(){
     +(ED?`<td class="sc-x"><button onclick="scConclDel(${ci})" title="이 줄 삭제">&times;</button></td>`:'')+`</tr>`).join('');
   const flow=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
 
-  const RUN=scRuns(items), hasPh=RUN.hasPh;
+  /* 결론 모드는 열만 접는 게 아니라 줄도 접는다 — 결과도 채택도 없는 줄을 윗분이 볼 이유가 없다.
+     원래 줄 번호(i)는 그대로 들고 다닌다. 다시 세면 [채택]·[삭제] 가 엉뚱한 줄을 집는다. */
+  const TI=items.map((it,i)=>({it:it,i:i}));
+  const TIv=BR ? TI.filter(x=>String(x.it.final||'').trim()||x.it.pick||x.it.hold) : TI;
+  const hidN=TI.length-TIv.length;
+  const RUN=scRuns(TIv.map(x=>x.it)), hasPh=RUN.hasPh;
   /* 배합표는 숫자 칸이 여섯이라 어느 걸 흔들었는지 안 보인다.
      그 단계에서 값이 갈린 칸만 살리고 끌고 간 고정값은 죽인다. */
   const VARO=scIsBlend(r)?scBlendScan(r).varOf:null;
   let rows='';
-  items.forEach((it,i)=>{
-    rows+='<tr'+((hasPh&&RUN.ph.f[i]&&i)?' class="sc-phtop"':'')+'>'
-      +(hasPh?(RUN.ph.f[i]?`<td class="sc-ph" rowspan="${RUN.ph.sp[i]}">${escapeHtml(it.ph||'-')}</td>`:''):'')
-      +(RUN.cat.f[i]?`<td class="sc-cat" rowspan="${RUN.cat.sp[i]}">${escapeHtml(it.cat)}</td>`:'')
+  TIv.forEach((X,n)=>{
+    const it=X.it, i=X.i;
+    rows+='<tr'+((hasPh&&RUN.ph.f[n]&&n)?' class="sc-phtop"':'')+'>'
+      +(hasPh?(RUN.ph.f[n]?`<td class="sc-ph" rowspan="${RUN.ph.sp[n]}">${escapeHtml(it.ph||'-')}</td>`:''):'')
+      +(RUN.cat.f[n]?`<td class="sc-cat" rowspan="${RUN.cat.sp[n]}">${escapeHtml(it.cat)}</td>`:'')
       +`<td class="sc-no">${escapeHtml(it.no)}</td>`
       +`<td class="sc-nm"><span data-i="${i}" data-k="name"${CE}>${escapeHtml(it.name)}</span></td>`
       +(SHOWV?scCrit(r).map(k=>{
@@ -4608,6 +4710,25 @@ function renderScRound(){
   });
 
   const pass=items.filter(it=>scPass(it.final));
+  /* 배합 묶음에서는 scPass 가 절대 안 걸린다 — 결과 칸이 전부 서술형이기 때문이다.
+     원료 기준을 배합에 그대로 들고 오면 통과 띠가 구조적으로 영영 안 뜬다. */
+  const VL=scIsBlend(r)?scVerdictLine(r):null;
+  const vlc=x=>escapeHtml(x);
+  const band=scIsBlend(r)
+    ? (VL?`<div class="bd-card sc-pass sc-vl">
+        ${VL.fixed.length?`<span class="vl-g"><b>정함</b> ${VL.fixed.map(vlc).join(' · ')}</span>`:''}
+        ${VL.held.length?`<span class="vl-w"><b>보류</b> ${VL.held.map(vlc).join(' · ')}</span>`:''}
+        ${VL.open.length?`<span class="vl-d"><b>미정</b> ${VL.open.map(vlc).join(' · ')}</span>`:''}
+        ${VL.dropped.length?`<span class="vl-b"><b>뺌</b> ${VL.dropped.map(vlc).join(' · ')}</span>`:''}
+      </div>`:'')
+    : (pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:'');
+  /* 결론이 비어 있으면 윗분 화면이 통째로 무의미해진다. 그렇다고 몰래 채우면
+     사람이 안 읽은 문장이 보고서가 된다 — 초안이라고 못박고 보여만 준다. */
+  const draft=concl?[]:scConclDraft(r);
+  const draftTbl=draft.length
+    ? `<table class="sc-cc sc-ccd"><tbody>${draft.map(c=>`<tr><td class="cc-k">${escapeHtml(c.k)}</td>`
+        +`<td>${escapeHtml(c.v)}</td><td class="cc-r" style="color:${scColor(c.r)}">${escapeHtml(c.r)}</td></tr>`).join('')}</tbody></table>`
+    : '';
   host.innerHTML=`
     ${scViewBar()}
 
@@ -4618,16 +4739,21 @@ function renderScRound(){
         ${ED?`<label class="sc-lb">시작</label><input type="date" class="fld fld-sm" style="width:150px" data-k="date" value="${escapeHtml(r.date||'')}">`:''}
         <span class="sc-span" title="${escapeHtml(scSpanTip(r))}">기록 ${escapeHtml(scSpanTxt(r))}</span>
         ${ED?`<label class="sc-lb">작성</label><input class="fld fld-sm" style="flex:1;min-width:200px" data-k="head" value="${escapeHtml(r.head||'')}" placeholder="메뉴개발팀 이종욱 | 대상 …">`
-            :(r.head?`<span class="sc-hdt">${escapeHtml(r.head)}</span>`:'')}
+            :(scHeadTxt(r)?`<span class="sc-hdt">${escapeHtml(scHeadTxt(r))}</span>`:'')}
       </div>
       ${(ED&&r.src)?`<p style="font-size:11px;color:var(--faint);margin-top:7px">원본 파일 — ${escapeHtml(r.src)}</p>`:''}
     </div>
 
-    ${pass.length?`<div class="bd-card sc-pass"><b>최종 통과 ${pass.length}종</b> — ${pass.map(p=>escapeHtml(p.name)).join(', ')}</div>`:''}
+    ${band}
 
-    <details class="bd-card sc-det sc-cccard"${(concl||!ED)?' open':''}><summary>핵심 결론${concl?'':' <span style="font-weight:600;color:var(--faint)">— 아직 없음</span>'}</summary>
+    <details class="bd-card sc-det sc-cccard"${(concl||!ED)?' open':''}><summary>핵심 결론${concl?'':(draft.length?' <span class="sc-ccdt">— 초안</span>':' <span style="font-weight:600;color:var(--faint)">— 아직 없음</span>')}</summary>
       ${concl?`<table class="sc-cc"><tbody>${concl}</tbody></table>`
-             :`<p class="sc-pnote" style="margin-top:6px">${ED?'아래 [+ 결론 추가] 로 한 줄씩 적습니다.':'아직 적힌 결론이 없습니다 — [작성] 에서 넣을 수 있습니다.'}</p>`}
+        :(draft.length
+          ? `<p class="sc-ccdh">기록에서 뽑은 <b>자동 초안</b>입니다 — 아직 사람이 확인하지 않았습니다.</p>${draftTbl}
+             ${ED?`<div style="margin-top:9px"><button class="bd-btn pri" onclick="scConclUseDraft()">이대로 넣고 고치기</button>
+               <span style="font-size:11px;color:var(--faint);margin-left:8px">넣은 뒤 문장은 꼭 손보세요 — 기계 말투 그대로 나갑니다</span></div>`
+                 :`<p class="sc-pnote" style="margin-top:8px">[작성] 에서 한 번에 넣고 고칠 수 있습니다.</p>`}`
+          : `<p class="sc-pnote" style="margin-top:6px">${ED?'아래 [+ 결론 추가] 로 한 줄씩 적습니다.':'아직 적힌 결론이 없습니다 — [작성] 에서 넣을 수 있습니다.'}</p>`)}
       ${ED?`<div style="margin-top:10px"><button class="bd-btn" onclick="scConclAdd()">+ 결론 추가</button>
         <span class="sc-keyh" style="margin-left:8px">왼쪽 구분 · 가운데 내용 · 오른쪽 판정 — <b>Tab</b> 옆 칸 · <b>Enter</b> 아래 칸</span></div>`:''}
     </details>
@@ -4641,7 +4767,7 @@ function renderScRound(){
 
     <div class="bd-card" style="padding:13px 13px 15px">
       <div class="bd-h sc-tbh" style="margin-bottom:10px"><span>비교표</span>
-        <span style="font-weight:600;color:var(--line-strong)">${BR?'판정만 추렸습니다':(scIsBlend(r)?'한 줄이 시식 한 번입니다':'한 줄이 후보 하나입니다')}</span>
+        <span style="font-weight:600;color:var(--line-strong)">${BR?('결과·채택이 있는 줄만'+(hidN?' — '+hidN+'줄 접음':'')):(scIsBlend(r)?'한 줄이 시식 한 번입니다':'한 줄이 후보 하나입니다')}</span>
         ${ED?'<span class="sc-keyh"><b>Tab</b> 옆 칸 · <b>Enter</b> 아래 칸 · <b>Esc</b> 빠져나가기</span>':''}</div>
       <div class="sc-wrap"><table class="sc-tb${scIsBlend(r)?' sc-btb':''}" id="scTable"><thead><tr>
         ${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>
@@ -4658,6 +4784,7 @@ function renderScRound(){
       </div>
       <p id="scSaveMsg" style="font-size:11.5px;color:var(--faint);margin-top:8px"></p>
     </div>
+    ${BR?`<p class="sc-vhid">다음 방향 · 테스트 방법 · 접은 ${hidN}줄은 <b>[전체]</b> 에서 볼 수 있습니다.</p>`:''}
     ${scLinkCard(r)}`;
   scBind();
 }
@@ -5196,7 +5323,7 @@ function scPrint(){
   const SHOWV=!scBrief();            // 결론 모드로 뽑으면 재료 수치 열은 빠진다
   const stages=r.stages||[], items=r.items||[];
   const head=`<h1>${escapeHtml(r.title||g.name)}</h1>`
-    +`<p class="hd">${escapeHtml(scSpanTxt(r))}${r.head?' | '+escapeHtml(r.head):''}</p>`;
+    +`<p class="hd">${escapeHtml(scSpanTxt(r))}${scHeadTxt(r)?' | '+escapeHtml(scHeadTxt(r)):''}</p>`;
   const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
   const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
   const RUN=scRuns(items), hasPh=RUN.hasPh;
@@ -5218,6 +5345,7 @@ function scPrint(){
    body{ font-family:"Malgun Gothic","IBM Plex Sans KR",sans-serif; color:#1d1b18; font-size:10px; }
    h1{ font-size:16px; margin:0 0 3px; } .hd{ color:#6f6b64; font-size:10px; margin:0 0 10px; }
    h2{ font-size:11.5px; margin:12px 0 5px; border-left:3px solid #c1553a; padding-left:6px; }
+   .ft{ color:#9a958d; font-size:8.5px; margin:8px 0 0; }
    table{ width:100%; border-collapse:collapse; }
    th,td{ border:1px solid #d4d0c8; padding:4px 5px; text-align:left; vertical-align:top; }
    thead th{ background:#f4f2ee; font-size:9.5px; }
@@ -5234,6 +5362,7 @@ function scPrint(){
   ${SHOWV?scCrit(r).map(k=>'<th>'+escapeHtml(k)+'</th>').join(''):''}
   ${stages.map(s=>'<th>'+escapeHtml(s)+'</th>').join('')}
   <th>${scLbl(r).fin}</th></tr></thead><tbody>${body}</tbody></table>
+  <p class="ft">${escapeHtml(scBrief()?'결론 모드':'전체')}로 출력 · ${new Date().toLocaleString('ko-KR')} · 빌드 ${escapeHtml((document.querySelector('meta[name=qc-build]')||{}).content||'-')}</p>
   </body></html>`);
   w.document.close(); setTimeout(()=>{ try{ w.print(); }catch(e){} }, 400);
 }
