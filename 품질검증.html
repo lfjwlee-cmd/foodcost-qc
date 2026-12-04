@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204005007">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204020104">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -576,6 +576,8 @@ tailwind.config = { theme: { extend: {
   .sc-title.ro{ font-size:17px; font-weight:800; color:var(--ink); line-height:1.35; }
   .sc-hdt{ font-size:11.5px; color:var(--muted); line-height:1.6; }
   .sc-pk span{ font-size:13px; } .sc-pk span.on{ color:var(--good); } .sc-pk span.hold{ color:var(--warn); }
+  .sc-rule-ro{ font-size:12px; color:var(--muted); line-height:1.65; margin:4px 0 0; }
+  .sc-mixro{ font-size:13px; color:var(--accent); font-weight:800; }
   .sc-span{ font-size:11.5px; font-weight:700; color:var(--muted); background:var(--field);
             border:1px solid var(--line); border-radius:6px; padding:3px 8px; white-space:nowrap;
             font-variant-numeric:tabular-nums; cursor:help; }
@@ -3912,10 +3914,11 @@ function scMixCard(r){
     <summary>확정 배합<span class="sc-pdig">채택한 마지막 줄 — ${escapeHtml(row.cat||'')} · ${escapeHtml(row.name||'')}</span></summary>
     <div class="sc-mixbar">
       <span class="sc-lb">1인 기준</span>
-      <select class="fld fld-sm" style="width:130px" onchange="scMixSet('k',this.value)">
+      ${scEd()?`<select class="fld fld-sm" style="width:130px" onchange="scMixSet('k',this.value)">
         ${ing.map(k=>`<option${k===base.k?' selected':''}>${escapeHtml(k)}</option>`).join('')}
       </select>
-      <input class="fld fld-sm" style="width:72px" value="${escapeHtml(base.g||'')}" onchange="scMixSet('g',this.value)"> g
+      <input class="fld fld-sm" style="width:72px" value="${escapeHtml(base.g||'')}" onchange="scMixSet('g',this.value)"> g`
+      :`<b class="sc-mixro">${escapeHtml(base.k)} ${escapeHtml(base.g||'')}g</b>`}
       <span class="sc-pnote">배합 g 이 아니라 기준 재료 g 으로 잡습니다 — 다른 재료를 더한 만큼 기준이 줄면 맛이 약해집니다</span>
     </div>
     <table class="sc-tj sc-mixtb"><thead><tr><th>원료</th><th class="num">비율</th><th class="num">100g 기준</th>
@@ -4232,10 +4235,14 @@ function scProtoCards(){
 function scProtoCard(pi, sameAs){
   if(pi===undefined) pi=-1;
   const p=scProto(pi); if(!p) return '';
-  const rows=p.rows.map((r,i)=>`<tr data-pr="${i}">`
-    +`<td><input class="sc-pin" value="${escapeHtml(r.k||'')}" placeholder="재료" onchange="scProtoRow(${pi},${i},'k',this.value)"></td>`
-    +`<td><input class="sc-pin num" value="${escapeHtml(r.v||'')}" placeholder="0" onchange="scProtoRow(${pi},${i},'v',this.value)"></td>`
-    +`<td class="sc-x"><button onclick="scProtoDel(${pi},${i})" title="이 줄 삭제">×</button></td></tr>`).join('');
+  const ED=scEd();
+  const rows=ED
+    ? p.rows.map((r,i)=>`<tr data-pr="${i}">`
+        +`<td><input class="sc-pin" value="${escapeHtml(r.k||'')}" placeholder="재료" onchange="scProtoRow(${pi},${i},'k',this.value)"></td>`
+        +`<td><input class="sc-pin num" value="${escapeHtml(r.v||'')}" placeholder="0" onchange="scProtoRow(${pi},${i},'v',this.value)"></td>`
+        +`<td class="sc-x"><button onclick="scProtoDel(${pi},${i})" title="이 줄 삭제">×</button></td></tr>`).join('')
+    : p.rows.filter(r=>String(r.k||'').trim()||String(r.v||'').trim())
+        .map(r=>`<tr><td>${escapeHtml(r.k||'')}</td><td class="num"><b>${escapeHtml(r.v||'-')}</b></td></tr>`).join('');
   const ls=scProtoList(), hit=ls.findIndex(x=>x.title===p.title);
   const sel=ls.map((x,i)=>`<option value="${i}"${i===hit?' selected':''}>${escapeHtml(x.title)}</option>`).join('')
     +`<option value="-1"${hit<0?' selected':''}>직접 입력</option>`;
@@ -4256,23 +4263,24 @@ function scProtoCard(pi, sameAs){
       +(filled.length>3?' … '+filled.length+'개':'')
     : '조건 미기록';
   return `<details class="bd-card sc-det sc-proto"${SCVIEW==='all'?' open':''}><summary>테스트 방법 — ${escapeHtml(p.title||'')}<span class="sc-pdig">${sameAs?escapeHtml(sameAs)+'와 같음 · ':''}${dig}</span></summary>
-    <div class="sc-pbar">
+    ${ED?`<div class="sc-pbar">
       <label class="sc-lb">${escapeHtml(lb)}</label>
       <select class="sc-psel" onchange="scProtoPreset(${pi},parseInt(this.value,10))">${sel}</select>
       <input class="sc-pin sc-ptit" value="${escapeHtml(p.title||'')}" placeholder="이 단계의 이름" onchange="scProtoTitle(${pi},this.value)">
-    </div>
+    </div>`:''}
     <div class="sc-rule"><b>기존을 같이 조리합니다.</b>
-      <textarea class="sc-rule-in" rows="2" placeholder="이 방법의 원칙" onchange="scProtoSet(${pi},'rule',this.value)">${escapeHtml(p.rule||'')}</textarea></div>
+      ${ED?`<textarea class="sc-rule-in" rows="2" placeholder="이 방법의 원칙" onchange="scProtoSet(${pi},'rule',this.value)">${escapeHtml(p.rule||'')}</textarea>`
+          :`<p class="sc-rule-ro">${escapeHtml(p.rule||'적어 둔 원칙이 없습니다.')}</p>`}</div>
     ${fnote}
     <div class="sc-pbar">
       <span class="sc-pnote">구마다 아래 양을 똑같이 잡고 분말만 바꿉니다 — 합쳐서 재지 않습니다</span>
       <button class="bd-btn pri" onclick="scWizOpen(${pi})" style="margin-left:auto"><i class="fa-solid fa-list-check mr-1"></i>테스트 따라가기</button>
     </div>
     <div class="sc-wrap"><table class="sc-tb sc-ptb sc-pnar" id="scProtoTb${pi}"><thead><tr>
-      <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th><th></th>
-    </tr></thead><tbody>${rows}</tbody></table></div>
-    <div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd(${pi})">+ 재료 추가</button>
-      <span style="font-size:11px;color:var(--faint);margin-left:8px">${foot}</span></div>
+      <th>재료</th><th>1구 (${escapeHtml(p.unit||'g')})</th>${ED?'<th></th>':''}
+    </tr></thead><tbody>${rows||`<tr><td colspan="9" style="color:var(--faint);padding:12px">적어 둔 조건이 없습니다</td></tr>`}</tbody></table></div>
+    ${ED?`<div style="margin-top:9px"><button class="bd-btn" onclick="scProtoAdd(${pi})">+ 재료 추가</button>
+      <span style="font-size:11px;color:var(--faint);margin-left:8px">${foot}</span></div>`:''}
   </details>`;
 }
 
