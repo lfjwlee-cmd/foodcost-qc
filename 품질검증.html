@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204023337">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204023508">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3895,7 +3895,13 @@ function scBlendNext(r){
       const lo=Math.min.apply(null,nums), hi=Math.max.apply(null,nums);
       const gap=(nums.length>1)?Math.abs(nums.sort((a,b)=>a-b)[1]-nums[0]):0;
       if(last.n===hi) out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 윗값('+hi+')을 골랐습니다. 더 위에 최적이 있을 수 있으니 '+(gap?(hi+gap):'한 칸 위')+' 까지 한 번 더 보세요.'});
-      else if(last.n===lo) out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 아랫값('+lo+')을 골랐습니다. 더 아래에 최적이 있을 수 있으니 '+(gap?Math.round((lo-gap)*100)/100:'한 칸 아래')+' 까지 한 번 더 보세요.'});
+      else if(last.n===lo){
+        const below=gap?Math.round((lo-gap)*100)/100:null;
+        if(below!==null && below<=0)
+          out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 아랫값('+lo+')을 골랐습니다. 여기서 더 내리면 '+k+scJ(k,'을','를')+' 빼는 것과 같습니다 — 아예 뺀 쪽도 한 번 볼지 정하세요.'});
+        else
+          out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 아랫값('+lo+')을 골랐습니다. 더 아래에 최적이 있을 수 있으니 '+(below!==null?below:'한 칸 아래')+' 까지 한 번 더 보세요.'});
+      }
     }
   });
 
@@ -4749,7 +4755,7 @@ function renderScRound(){
   const vlc=x=>escapeHtml(x);
   const band=scIsBlend(r)
     ? (VL?`<div class="bd-card sc-pass sc-vl">
-        ${VL.fixed.length?`<span class="vl-g"><b>정함</b> ${VL.fixed.map(vlc).join(' · ')}</span>`:''}
+        ${VL.fixed.length?`<span class="vl-g" title="지금 배합에 서 있는 값입니다 — 채택 표시가 아니라 마지막으로 쓴 값입니다"><b>지금 값</b> ${VL.fixed.map(vlc).join(' · ')}</span>`:''}
         ${VL.held.length?`<span class="vl-w"><b>보류</b> ${VL.held.map(vlc).join(' · ')}</span>`:''}
         ${VL.open.length?`<span class="vl-d"><b>미정</b> ${VL.open.map(vlc).join(' · ')}</span>`:''}
         ${VL.dropped.length?`<span class="vl-b"><b>뺌</b> ${VL.dropped.map(vlc).join(' · ')}</span>`:''}
