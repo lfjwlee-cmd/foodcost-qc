@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204023508">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204074424">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4289,6 +4289,7 @@ function scRuns(items){
     }
     return {f:f, sp:sp}; };
   return { ph:run(it=>String(it.ph||'')),
+           nm:run(it=>String(it.ph||'')+'\u0000'+String(it.cat||'')+'\u0000'+String(it.name||'')),
            cat:run(it=>String(it.ph||'')+'\u0000'+String(it.cat||'')),
            hasPh:items.some(it=>String(it.ph||'').trim()!=='') };
 }
@@ -4555,10 +4556,11 @@ async function loadScreens(){
   if(!SCRS.length) box.innerHTML='<p style="color:var(--faint);font-size:13px;padding:40px 0;text-align:center">불러오는 중…</p>';
   try{
     const {data,error}=await sb.from('qc_reports')
-      .select('id,ingredient,brand,date,data,kind:data->state->>kind').order('date',{ascending:false});
+      .select('id,ingredient,brand,date,updated_at,data,kind:data->state->>kind').order('date',{ascending:false});
     if(error) throw error;
     SCRS=(data||[]).filter(r=>r.kind==='screen').map(r=>({
       id:r.id, name:r.ingredient, brand:r.brand||'', date:r.date,
+      sv:r.updated_at||'',                       // 저장할 때 서버에 되묻는 기준값
       st:(r.data&&r.data.state)||{}
     }));
     SCRS.forEach(g=>{ if(!Array.isArray(g.st.rounds)) g.st.rounds=[]; });
@@ -4733,7 +4735,9 @@ function renderScRound(){
       +(hasPh?(RUN.ph.f[n]?`<td class="sc-ph" rowspan="${RUN.ph.sp[n]}">${escapeHtml(it.ph||'-')}</td>`:''):'')
       +(RUN.cat.f[n]?`<td class="sc-cat" rowspan="${RUN.cat.sp[n]}">${escapeHtml(it.cat)}</td>`:'')
       +(BR?'':`<td class="sc-no">${escapeHtml(it.no)}</td>`)
-      +`<td class="sc-nm"><span data-i="${i}" data-k="name"${CE}>${escapeHtml(it.name)}</span></td>`
+      +(ED
+          ? `<td class="sc-nm"><span data-i="${i}" data-k="name" contenteditable>${escapeHtml(it.name)}</span></td>`
+          : (RUN.nm.f[n]?`<td class="sc-nm" rowspan="${RUN.nm.sp[n]}"><span>${escapeHtml(it.name)}</span></td>`:''))
       +(SHOWV?scCrit(r).map(k=>{
           const vv=String((it.v||{})[k]||'');
           const cls=VARO ? (((VARO[it.cat||'']||new Set()).has(k)) ? ' class="bnum hi"' : (vv?' class="bnum"':' class="bnum off"')) : '';
@@ -4768,7 +4772,7 @@ function renderScRound(){
     ? `<table class="sc-cc sc-ccd"><tbody>${draft.map(c=>`<tr><td class="cc-k">${escapeHtml(c.k)}</td>`
         +`<td>${escapeHtml(c.v)}</td><td class="cc-r" style="color:${scColor(c.r)}">${escapeHtml(c.r)}</td></tr>`).join('')}</tbody></table>`
     : '';
-  host.innerHTML=`
+  const SC_HEAD=`
     ${scViewBar()}
 
     <div class="bd-card sc-hd" style="padding:14px 15px;margin-bottom:12px">
@@ -4783,8 +4787,9 @@ function renderScRound(){
       ${(ED&&r.src)?`<p style="font-size:11px;color:var(--faint);margin-top:7px">원본 파일 — ${escapeHtml(r.src)}</p>`:''}
     </div>
 
-    ${band}
+    ${band}`;
 
+  const SC_READ=`
     <details class="bd-card sc-det sc-cccard"${(concl||!ED)?' open':''}><summary>핵심 결론${concl?'':(draft.length?' <span class="sc-ccdt">— 초안</span>':' <span style="font-weight:600;color:var(--faint)">— 아직 없음</span>')}</summary>
       ${concl?`<table class="sc-cc"><tbody>${concl}</tbody></table>`
         :(draft.length
@@ -4802,8 +4807,9 @@ function renderScRound(){
     ${BR?'':scDupBand()}
     ${(flow&&!BR)?`<details class="bd-card sc-det"${SCVIEW==='all'?' open':''}><summary>진행 흐름</summary><ul class="sc-fl">${flow}</ul></details>`:''}
     ${BR?'':scProtoCards()}
-    ${ED?scIngCard(r):''}
+    ${ED?scIngCard(r):''}`;
 
+  const SC_TBL=`
     <div class="bd-card" style="padding:13px 13px 15px">
       <div class="bd-h sc-tbh" style="margin-bottom:10px"><span>비교표</span>
         <span style="font-weight:600;color:var(--line-strong)">${BR?('결과·채택이 있는 줄만'+(hidN?' — '+hidN+'줄 접음':'')):(scIsBlend(r)?'한 줄이 시식 한 번입니다':'한 줄이 후보 하나입니다')}</span>
@@ -4823,7 +4829,12 @@ function renderScRound(){
       </div>
       <p id="scSaveMsg" style="font-size:11.5px;color:var(--faint);margin-top:8px"></p>
     </div>
-    ${BR?`<p class="sc-vhid">다음 방향 · 테스트 방법 · 접은 ${hidN}줄은 <b>[전체]</b> 에서 볼 수 있습니다.</p>`:''}
+    ${BR?`<p class="sc-vhid">다음 방향 · 테스트 방법 · 접은 ${hidN}줄은 <b>[전체]</b> 에서 볼 수 있습니다.</p>`:''}`;
+
+  /* 적을 때와 볼 때는 보고 싶은 게 다르다. 작성 모드에서 읽는 카드 네 장을 지나
+     2,300px 를 내려가야 입력칸이 나오면, 한 줄 적을 때마다 스크롤부터 하게 된다.
+     작성에서는 비교표를 위로, 읽을 때는 결론을 위로 올린다. */
+  host.innerHTML=SC_HEAD+(ED ? SC_TBL+SC_READ : SC_READ+SC_TBL)+`
     ${scLinkCard(r)}`;
   scBind();
 }
@@ -5021,7 +5032,8 @@ function scPrintAll(){
       body+='<tr>'
         +(hasPh?(RUN.ph.f[i]?`<td rowspan="${RUN.ph.sp[i]}" class="ph">${escapeHtml(it.ph||'-')}</td>`:''):'')
         +(RUN.cat.f[i]?`<td rowspan="${RUN.cat.sp[i]}" class="ct">${escapeHtml(it.cat||'-')}</td>`:'')
-        +`<td>${escapeHtml(it.no||'')}</td><td class="nm">${escapeHtml(it.name||'')}</td>`
+        +`<td>${escapeHtml(it.no||'')}</td>`
+        +(RUN.nm.f[i]?`<td rowspan="${RUN.nm.sp[i]}" class="nm">${escapeHtml(it.name||'')}</td>`:'')
         +scCrit(r).map(c=>`<td>${escapeHtml((it.v||{})[c]||'')}</td>`).join('')
         +stages.map((st,si)=>`<td>${escapeHtml((it.st||[])[si]||'')}</td>`).join('')
         +`<td class="fn">${escapeHtml(it.final||'')}</td></tr>`;
@@ -5029,7 +5041,7 @@ function scPrintAll(){
     const cc=(r.concl||[]).map(c=>`<tr><th>${escapeHtml(c.k)}</th><td>${escapeHtml(c.v)}</td><td>${escapeHtml(c.r)}</td></tr>`).join('');
     const fl=(r.flow||[]).map(f=>`<li>${escapeHtml(f)}</li>`).join('');
     return `<div class="pg"><h2>${escapeHtml(scSpanTxt(r))} — ${escapeHtml(r.title||'')}</h2>`
-      +(r.head?`<p class="hd">${escapeHtml(r.head)}</p>`:'')
+      +(scHeadTxt(r)?`<p class="hd">${escapeHtml(scHeadTxt(r))}</p>`:'')
       +(cc?'<table class="cc"><tbody>'+cc+'</tbody></table>':'')
       +(fl?'<ul>'+fl+'</ul>':'')
       +`<table><thead><tr>${hasPh?'<th>단계</th>':''}<th>${scLbl(r).cat}</th><th>No.</th><th>${scLbl(r).name}</th>`
@@ -5173,25 +5185,55 @@ function scConclDel(i){
 function scTouch(){
   const g=scCur(); if(!g) return;
   const rr=scRound(); if(rr) rr.upd=isoDate();      // 수정일 — 날짜 범위의 오른쪽 끝
-  const m=document.getElementById('scSaveMsg'); if(m) m.textContent='저장 중…';
+  if(g.conf){ scConfMsg(); return; }                // 이미 어긋났다 — 더 쌓아 봐야 못 넣는다
+  const m=document.getElementById('scSaveMsg'); if(m){ m.textContent='저장 중…'; m.style.color=''; }
   clearTimeout(scSaveT);
   scSaveT=setTimeout(()=>scSave(true),700);
+}
+
+/* 다른 창이 먼저 저장했을 때. 덮어쓰지 않고 멈춘다 — 덮어쓰면 그쪽이 적은 줄이 사라지고,
+   사라진 줄은 아무 데도 안 남는다. */
+function scConfMsg(){
+  const m=document.getElementById('scSaveMsg'); if(!m) return;
+  m.style.color='var(--bad)';
+  m.innerHTML='<b>저장 안 됨 — 다른 창에서 이 기록을 먼저 고쳤습니다.</b> '
+    +'지금 화면의 수정은 서버에 안 들어갔습니다. '
+    +'<button class="bd-btn" style="margin-left:6px" onclick="scReloadConf()">서버 내용 불러오기</button>';
+}
+function scReloadConf(){
+  if(!confirm('서버에 저장된 내용을 다시 불러옵니다.\n\n지금 화면에서 고친 것은 사라집니다 — 적어 둘 게 있으면 먼저 옮기세요.')) return;
+  const g=scCur(); if(g) g.conf=false;
+  loadScreens();
 }
 
 async function scSave(quiet){
   const g=scCur(); if(!g) return;
   const dates=g.st.rounds.map(r=>r.date).filter(Boolean).sort();
   g.date=dates.length?dates[dates.length-1]:isoDate();
+  if(g.conf){ scConfMsg(); return; }
+  const row={
+    id:g.id, date:g.date, ingredient:g.name, brand:g.brand||'',
+    category:'원료', maker:'', verdict:'',
+    data:{state:Object.assign({},g.st,{kind:'screen'})},
+    updated_at:new Date().toISOString()
+  };
   try{
-    const {error}=await sb.from('qc_reports').upsert({
-      id:g.id, date:g.date, ingredient:g.name, brand:g.brand||'',
-      category:'원료', maker:'', verdict:'',
-      data:{state:Object.assign({},g.st,{kind:'screen'})},
-      updated_at:new Date().toISOString()
-    });
-    if(error) throw error;
+    let saved='';
+    if(g.sv){
+      /* 내가 읽어 온 그 판일 때만 쓴다. 그 사이 누가 저장했으면 0줄이 바뀌고, 그때는 멈춘다. */
+      const {data,error}=await sb.from('qc_reports').update(row)
+        .eq('id',g.id).eq('updated_at',g.sv).select('updated_at');
+      if(error) throw error;
+      if(!data || !data.length){ g.conf=true; scConfMsg(); if(!quiet) toast('다른 창에서 먼저 저장했습니다'); return; }
+      saved=data[0].updated_at;
+    }else{
+      const {data,error}=await sb.from('qc_reports').upsert(row).select('updated_at');
+      if(error) throw error;
+      saved=(data&&data[0])?data[0].updated_at:row.updated_at;
+    }
+    g.sv=saved;
     const m=document.getElementById('scSaveMsg');
-    if(m) m.textContent='저장됨 · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+    if(m){ m.style.color=''; m.textContent='저장됨 · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); }
     if(!quiet) toast('저장했습니다');
   }catch(e){
     const m=document.getElementById('scSaveMsg');
@@ -5371,7 +5413,8 @@ function scPrint(){
     body+='<tr>'
       +(hasPh?(RUN.ph.f[i]?`<td rowspan="${RUN.ph.sp[i]}" class="ph">${escapeHtml(it.ph||'-')}</td>`:''):'')
       +(RUN.cat.f[i]?`<td rowspan="${RUN.cat.sp[i]}" class="ct">${escapeHtml(it.cat)}</td>`:'')
-      +`<td>${escapeHtml(it.no)}</td><td class="nm">${escapeHtml(it.name)}</td>`
+      +`<td>${escapeHtml(it.no)}</td>`
+      +(RUN.nm.f[i]?`<td rowspan="${RUN.nm.sp[i]}" class="nm">${escapeHtml(it.name)}</td>`:'')
       +(SHOWV?scCrit(r).map(k=>`<td>${escapeHtml((it.v||{})[k]||'')}</td>`).join(''):'')
       +stages.map((s,si)=>`<td>${escapeHtml((it.st||[])[si]||'')}</td>`).join('')
       +`<td class="fn">${escapeHtml(it.final||'')}</td></tr>`;
