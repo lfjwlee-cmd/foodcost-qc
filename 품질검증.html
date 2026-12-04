@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204021305">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204021429">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -4308,11 +4308,11 @@ function scProtoCards(){
   /* 방법 카드가 셋인데 오늘 뭘 쓰는지 표시가 없으면 신입은 아무것도 못 한다.
      '결과가 아직 안 적힌 줄이 있는 첫 단계' 가 지금 할 일이다. */
   const nextPh=(function(){
-    for(let i=0;i<ps.length;i++){
-      const its=(r.items||[]).filter(it=>String(it.ph||'')===ps[i]);
-      if(its.some(it=>!String(it.final||'').trim())) return ps[i];
-    }
-    return null;
+    /* '결과가 비었다' 로 잡으면 안 된다 — 11.25 에 적다 만 줄까지 '지금 할 것' 이 된다.
+       사람이 직접 (예정) 이라고 써 둔 줄만 센다. 아무 데도 없으면 표시하지 않는다. */
+    const re=/\(예정\)|아직\s*안\s*함/;
+    const plan=(r.items||[]).find(it=>re.test(String(it.cat||''))||re.test(String(it.final||'')));
+    return plan?String(plan.ph||''):null;
   })();
   const seen=[];
   return ps.map((nm,pi)=>{
