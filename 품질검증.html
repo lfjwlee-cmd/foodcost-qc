@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204021429">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261204023337">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -537,6 +537,9 @@ tailwind.config = { theme: { extend: {
   .sc-pk button.on{ color:var(--good); }
   .sc-pk button.hold{ color:var(--warn); }
   .sc-tj-hd{ font-weight:700; font-size:11.5px; color:var(--warn); }
+  .sc-tj-now{ font-weight:800; font-size:12.5px; color:var(--accent);
+              background:#fdf1ec; border-radius:6px; padding:2px 8px; }
+  .sc-tj tbody tr.gap th{ color:var(--accent); }
   .sc-mixh{ font-size:11.5px; color:var(--warn); margin-top:8px; line-height:1.6; }
   .sc-mixw{ font-size:11.5px; color:var(--bad); font-weight:700; margin-top:8px; line-height:1.6; }
   .sc-mixtb tbody tr.gone th,.sc-mixtb tbody tr.gone td{ color:var(--bad); text-decoration:line-through; }
@@ -3733,6 +3736,13 @@ function scNum(v){ const n=parseFloat(String(v==null?'':v).replace(/[^0-9.\-]/g,
 function scHow(it){ return /완조리/.test(String(it.name||'')) ? 'cook' : 'screen'; }
 function scHowWord(h){ return h==='cook' ? '1인 완조리' : '스크리닝'; }
 
+/* [채택]● 은 '그 회차에 고른 줄' 표시일 뿐이다. 그 뒤에 결과 칸에 적어서 값을 내리면
+   ● 는 앞 회차에 그대로 남는다 — 후추가 11.26 에 0.5 로 내려갔는데 ● 는 11.25 의 1.5 에
+   찍혀 있었고, 띠·결론·경고가 전부 1.5 라고 말했다. 거래처에 그 숫자로 나간다.
+   그래서 '지금 배합에 서 있는 값' 은 ● 이 아니라 그 재료를 마지막으로 쓴 줄에서 읽는다. */
+function scNow(b){ const v=(b&&b.vals)||[]; return v.length ? v[v.length-1].v : null; }
+function scPickV(b){ const p=(b&&b.picks)||[]; return p.length ? p[p.length-1].v : null; }
+
 /* 뺀 재료를 한 군데서만 센다. 궤적·결론 초안·경고가 따로 세면 셋이 서로 다른 말을 한다. */
 function scDropped(sc){
   const used=sc.items.filter(it=>sc.ing.some(k=>{ const v=String((it.v||{})[k]||'').trim(); return v && v!=='-'; }));
@@ -3755,13 +3765,15 @@ function scVerdictLine(r){
   if(!scIsBlend(r)) return null;
   const sc=scBlendScan(r); if(!sc.items.length) return null;
   const fixed=[], held=[], open=[];
-  sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
-    const b=sc.by[k];
-    if(b.picks.length) fixed.push(k+' '+b.picks[b.picks.length-1].v);
-    else if((b.holds||[]).length) held.push(k+' '+b.holds.map(h=>h.v).join('/'));
-    else open.push(k);
-  });
   const dropped=scDropped(sc).map(d=>d.k);
+  sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
+    if(dropped.indexOf(k)>=0) return;              // 뺀 재료는 '정함' 에 또 넣지 않는다
+    const b=sc.by[k];
+    if((b.holds||[]).length){ held.push(k+' '+b.holds.map(h=>h.v).join('/')); return; }
+    const nv=scNow(b);
+    if(nv===null) open.push(k);
+    else fixed.push(k+' '+nv);
+  });
   if(!fixed.length && !held.length && !open.length && !dropped.length) return null;
   return {fixed:fixed, held:held, open:open, dropped:dropped};
 }
@@ -3772,15 +3784,17 @@ function scConclDraft(r){
   if(!scIsBlend(r)) return [];
   const sc=scBlendScan(r); if(!sc.items.length) return [];
   const out=[];
+  const dropK=scDropped(sc).map(d=>d.k);
   sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
-    const b=sc.by[k], seen=b.uniq.join(' · ');
-    if(b.picks.length){
-      const p=b.picks[b.picks.length-1];
-      out.push({k:k, v:seen+' 를 보고 '+p.v+' 로 정했다 ('+scHowWord(p.how)+')', r:String(p.v)});
-    }else if((b.holds||[]).length){
+    if(dropK.indexOf(k)>=0) return;
+    const b=sc.by[k], seen=b.uniq.join(' · '), nv=scNow(b), pv=scPickV(b);
+    if((b.holds||[]).length){
       out.push({k:k, v:seen+' 중 '+b.holds.map(h=>h.v).join(' · ')+' 두 안이 갈려 아직 안 정했다', r:'보류'});
+    }else if(nv!==null){
+      out.push({k:k, v:seen+' 를 보고 '+nv+' 로 내렸다'
+        +((pv!==null&&pv!==nv)?' ([채택] 은 '+pv+' 에 찍혀 있다 — 옮겨야 한다)':''), r:String(nv)});
     }else{
-      out.push({k:k, v:seen+' 를 봤으나 채택을 안 정했다', r:'미정'});
+      out.push({k:k, v:seen+' 를 봤으나 아직 안 정했다', r:'미정'});
     }
   });
   scDropped(sc).forEach(d=>{
@@ -3857,15 +3871,26 @@ function scBlendNext(r){
       }
       return;
     }
+    const nv=scNow(b), pv=scPickV(b);
+    /* ● 과 지금 배합이 어긋나면 보고서에 옛 숫자가 나간다. 가장 먼저 알린다. */
+    if(pv!==null && nv!==null && pv!==nv){
+      out.push({t:'cond', k:k, m:k+' — [채택]은 '+pv+' 에 찍혀 있는데 지금 배합은 '+nv+' 입니다. 값을 내린 뒤 [채택]을 안 옮겼습니다 — 지금 쓰는 줄에 다시 찍어 두세요. 그대로 두면 결론과 보고서에 '+pv+' 로 나갑니다.'});
+    }
+    /* 지금 값이 완조리를 거쳤나. '아직 안 함' 예정 줄은 거친 게 아니다. */
+    const cooked=b.vals.some(x=>{
+      if(x.v!==nv || x.how!=='cook') return false;
+      const f=String((x.row&&x.row.final)||'').trim();
+      return !!f && !/아직|예정/.test(f);
+    });
     // 방법이 갈려 판정이 뒤집혔나
     const byHow={}; pk.forEach(p=>{ byHow[p.how]=p.v; });
     if(byHow.screen!==undefined && byHow.cook!==undefined && byHow.screen!==byHow.cook){
       out.push({t:'flip', k:k, m:k+' — 스크리닝에서는 '+byHow.screen+', 1인 완조리에서는 '+byHow.cook+' 로 갈렸습니다. 완조리 쪽을 씁니다.'});
-    }else if(byHow.cook===undefined){
-      out.push({t:'todo', k:k, m:k+' '+pk[pk.length-1].v+scJ(pk[pk.length-1].v,'은','는')+' 스크리닝에서 정한 값입니다. 1인 완조리로 확인하세요 — 스크리닝 값은 그대로 못 넘어갑니다.'});
+    }else if(!cooked && nv!==null){
+      out.push({t:'todo', k:k, m:k+' '+nv+scJ(nv,'은','는')+' 아직 1인 완조리로 확인 안 된 값입니다 — 완조리에서 한 번 보세요. 스크리닝 값은 그대로 못 넘어갑니다.'});
     }
     // 끝값을 골랐으면 범위 밖에 더 나은 값이 있을 수 있다
-    const last=pk[pk.length-1];
+    const last={n:scNum(nv), v:nv};
     if(last.n!==null && nums.length>1){
       const lo=Math.min.apply(null,nums), hi=Math.max.apply(null,nums);
       const gap=(nums.length>1)?Math.abs(nums.sort((a,b)=>a-b)[1]-nums[0]):0;
@@ -3931,11 +3956,17 @@ function scBlendBand(r, brief){
   const traj=brief?'':moved.map(k=>{
     const b=sc.by[k];
     const seen=[...new Set(b.vals.map(x=>x.v))].join(' · ');
-    const pk=b.picks.map(p=>p.v+' <span class="sc-tj-h">('+scHowWord(p.how)+')</span>').join(' → ');
+    const nv=scNow(b), pv=scPickV(b), gap=(nv!==null && pv!==null && nv!==pv);
+    const pk=b.picks.map(p=>escapeHtml(p.v)+' <span class="sc-tj-h">('+scHowWord(p.how)+')</span>').join(' → ');
     const hd=(b.holds||[]).length
       ? '<span class="sc-tj-hd">보류 '+b.holds.map(h=>escapeHtml(h.v)).join(' · ')+'</span>' : '';
-    const cell=pk||(hd?'':'<span class="sc-tj-h">채택 없음</span>');
-    return '<tr><th>'+escapeHtml(k)+'</th><td>'+escapeHtml(seen)+'</td><td class="sc-tj-p">'+cell+hd+'</td></tr>';
+    /* 채택과 지금이 다르면 둘 다 보여 준다. 하나만 보여 주면 어느 쪽이든 거짓말이 된다. */
+    const parts=[];
+    if(pk) parts.push((gap?'<span class="sc-tj-h">채택</span> ':'')+pk);
+    if(gap) parts.push('<span class="sc-tj-now">지금 '+escapeHtml(nv)+'</span>');
+    if(hd) parts.push(hd);
+    const cell=parts.length?parts.join(' '):'<span class="sc-tj-h">채택 없음</span>';
+    return '<tr'+(gap?' class="gap"':'')+'><th>'+escapeHtml(k)+'</th><td>'+escapeHtml(seen)+'</td><td class="sc-tj-p">'+cell+'</td></tr>';
   }).join('');
   const nx=brief?[]:scBlendNext(r);   // 다음 방향은 일하는 사람 몫이다 — 보고용에는 안 넣는다
   const ic={flip:'fa-arrows-rotate', cond:'fa-triangle-exclamation', todo:'fa-arrow-right', warn:'fa-circle-question', ofat:'fa-rotate-left', note:'fa-circle-info'};
