@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261207081715">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261207082423">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3902,7 +3902,14 @@ function scBlendNext(r){
     if(byHow.screen!==undefined && byHow.cook!==undefined && byHow.screen!==byHow.cook){
       out.push({t:'flip', k:k, m:k+' — 스크리닝에서는 '+byHow.screen+', 1인 완조리에서는 '+byHow.cook+' 로 갈렸습니다. 완조리 쪽을 씁니다.'});
     }else if(!cooked && nv!==null){
-      out.push({t:'todo', k:k, m:k+' '+nv+scJ(nv,'은','는')+' 아직 1인 완조리로 확인 안 된 값입니다 — 완조리에서 한 번 보세요. 스크리닝 값은 그대로 못 넘어갑니다.'});
+      /* 그 값을 들고 있는 마지막 줄이 '예정' 이면 아직 안 먹어 본 것이다 — 조리법 문제가 아니다. */
+      const nvRows=b.vals.filter(x=>x.v===nv);
+      const nvRow=nvRows.length?nvRows[nvRows.length-1].row:null;
+      const planned=nvRow && /\(예정\)|아직|예정/.test(String(nvRow.final||'')+' '+String(nvRow.cat||''));
+      if(planned)
+        out.push({t:'todo', k:k, m:k+' '+nv+scJ(nv,'은','는')+' 아직 시식 전입니다 — (예정) 으로만 적혀 있습니다. 맛보고 결과 칸을 채우세요.'});
+      else
+        out.push({t:'todo', k:k, m:k+' '+nv+scJ(nv,'은','는')+' 아직 1인 완조리로 확인 안 된 값입니다 — 완조리에서 한 번 보세요. 스크리닝 값은 그대로 못 넘어갑니다.'});
     }
     // 끝값을 골랐으면 범위 밖에 더 나은 값이 있을 수 있다
     const last={n:scNum(nv), v:nv};
