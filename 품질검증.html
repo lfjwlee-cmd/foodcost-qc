@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261204074424">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261207081715">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3740,7 +3740,18 @@ function scHowWord(h){ return h==='cook' ? '1인 완조리' : '스크리닝'; }
    ● 는 앞 회차에 그대로 남는다 — 후추가 11.26 에 0.5 로 내려갔는데 ● 는 11.25 의 1.5 에
    찍혀 있었고, 띠·결론·경고가 전부 1.5 라고 말했다. 거래처에 그 숫자로 나간다.
    그래서 '지금 배합에 서 있는 값' 은 ● 이 아니라 그 재료를 마지막으로 쓴 줄에서 읽는다. */
-function scNow(b){ const v=(b&&b.vals)||[]; return v.length ? v[v.length-1].v : null; }
+/* 마지막으로 적은 배합 줄에 서 있는 값만 '지금 값' 이다.
+   그 줄에 그 재료가 없으면 지금 배합에 없는 것이다 — 앞 단계 숫자를 끌어오지 않는다. */
+function scLastUsed(sc){
+  const used=(sc.items||[]).filter(it=>sc.ing.some(k=>{ const v=String((it.v||{})[k]||'').trim(); return v && v!=='-'; }));
+  return used.length?used[used.length-1]:null;
+}
+function scNow(b, last){
+  const v=(b&&b.vals)||[]; if(!v.length) return null;
+  const x=v[v.length-1];
+  if(last && x.row && x.row!==last) return null;
+  return x.v;
+}
 function scPickV(b){ const p=(b&&b.picks)||[]; return p.length ? p[p.length-1].v : null; }
 
 /* 뺀 재료를 한 군데서만 센다. 궤적·결론 초안·경고가 따로 세면 셋이 서로 다른 말을 한다. */
@@ -3765,12 +3776,13 @@ function scVerdictLine(r){
   if(!scIsBlend(r)) return null;
   const sc=scBlendScan(r); if(!sc.items.length) return null;
   const fixed=[], held=[], open=[];
+  const LAST=scLastUsed(sc);
   const dropped=scDropped(sc).map(d=>d.k);
   sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
     if(dropped.indexOf(k)>=0) return;              // 뺀 재료는 '정함' 에 또 넣지 않는다
     const b=sc.by[k];
     if((b.holds||[]).length){ held.push(k+' '+b.holds.map(h=>h.v).join('/')); return; }
-    const nv=scNow(b);
+    const nv=scNow(b, LAST);
     if(nv===null) open.push(k);
     else fixed.push(k+' '+nv);
   });
@@ -3785,9 +3797,10 @@ function scConclDraft(r){
   const sc=scBlendScan(r); if(!sc.items.length) return [];
   const out=[];
   const dropK=scDropped(sc).map(d=>d.k);
+  const LAST=scLastUsed(sc);
   sc.ing.filter(k=>sc.by[k].moved).forEach(k=>{
     if(dropK.indexOf(k)>=0) return;
-    const b=sc.by[k], seen=b.uniq.join(' · '), nv=scNow(b), pv=scPickV(b);
+    const b=sc.by[k], seen=b.uniq.join(' · '), nv=scNow(b, LAST), pv=scPickV(b);
     if((b.holds||[]).length){
       out.push({k:k, v:seen+' 중 '+b.holds.map(h=>h.v).join(' · ')+' 두 안이 갈려 아직 안 정했다', r:'보류'});
     }else if(nv!==null){
@@ -3857,7 +3870,9 @@ function scBlendNext(r){
   const out=[];
   if(!scIsBlend(r)) return out;
   const sc=scBlendScan(r); if(!sc.items.length) return out;
-  const moved=sc.ing.filter(k=>sc.by[k].moved);
+  const dropK=scDropped(sc).map(d=>d.k);
+  const LAST=scLastUsed(sc);
+  const moved=sc.ing.filter(k=>sc.by[k].moved && dropK.indexOf(k)<0);
 
   moved.forEach(k=>{
     // 같은 값을 두 번 본 경우가 있어 중복을 걷어낸다 — 안 걷으면 간격이 0 으로 나온다
@@ -3871,7 +3886,7 @@ function scBlendNext(r){
       }
       return;
     }
-    const nv=scNow(b), pv=scPickV(b);
+    const nv=scNow(b, LAST), pv=scPickV(b);
     /* ● 과 지금 배합이 어긋나면 보고서에 옛 숫자가 나간다. 가장 먼저 알린다. */
     if(pv!==null && nv!==null && pv!==nv){
       out.push({t:'cond', k:k, m:k+' — [채택]은 '+pv+' 에 찍혀 있는데 지금 배합은 '+nv+' 입니다. 값을 내린 뒤 [채택]을 안 옮겼습니다 — 지금 쓰는 줄에 다시 찍어 두세요. 그대로 두면 결론과 보고서에 '+pv+' 로 나갑니다.'});
@@ -3962,7 +3977,7 @@ function scBlendBand(r, brief){
   const traj=brief?'':moved.map(k=>{
     const b=sc.by[k];
     const seen=[...new Set(b.vals.map(x=>x.v))].join(' · ');
-    const nv=scNow(b), pv=scPickV(b), gap=(nv!==null && pv!==null && nv!==pv);
+    const nv=scNow(b, scLastUsed(sc)), pv=scPickV(b), gap=(nv!==null && pv!==null && nv!==pv);
     const pk=b.picks.map(p=>escapeHtml(p.v)+' <span class="sc-tj-h">('+scHowWord(p.how)+')</span>').join(' → ');
     const hd=(b.holds||[]).length
       ? '<span class="sc-tj-hd">보류 '+b.holds.map(h=>escapeHtml(h.v)).join(' · ')+'</span>' : '';
