@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261207082423">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208002635">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3875,8 +3875,7 @@ function scBlendNext(r){
   const moved=sc.ing.filter(k=>sc.by[k].moved && dropK.indexOf(k)<0);
 
   moved.forEach(k=>{
-    // 같은 값을 두 번 본 경우가 있어 중복을 걷어낸다 — 안 걷으면 간격이 0 으로 나온다
-    const b=sc.by[k], nums=[...new Set(b.vals.map(x=>x.n).filter(x=>x!==null))];
+    const b=sc.by[k];
     const pk=b.picks;
     if(!pk.length){
       if((b.holds||[]).length){
@@ -3911,46 +3910,13 @@ function scBlendNext(r){
       else
         out.push({t:'todo', k:k, m:k+' '+nv+scJ(nv,'은','는')+' 아직 1인 완조리로 확인 안 된 값입니다 — 완조리에서 한 번 보세요. 스크리닝 값은 그대로 못 넘어갑니다.'});
     }
-    // 끝값을 골랐으면 범위 밖에 더 나은 값이 있을 수 있다
-    const last={n:scNum(nv), v:nv};
-    if(last.n!==null && nums.length>1){
-      const lo=Math.min.apply(null,nums), hi=Math.max.apply(null,nums);
-      const gap=(nums.length>1)?Math.abs(nums.sort((a,b)=>a-b)[1]-nums[0]):0;
-      if(last.n===hi) out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 윗값('+hi+')을 골랐습니다. 더 위에 최적이 있을 수 있으니 '+(gap?(hi+gap):'한 칸 위')+' 까지 한 번 더 보세요.'});
-      else if(last.n===lo){
-        const below=gap?Math.round((lo-gap)*100)/100:null;
-        if(below!==null && below<=0)
-          out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 아랫값('+lo+')을 골랐습니다. 여기서 더 내리면 '+k+scJ(k,'을','를')+' 빼는 것과 같습니다 — 아예 뺀 쪽도 한 번 볼지 정하세요.'});
-        else
-          out.push({t:'todo', k:k, m:k+' — 본 범위의 맨 아랫값('+lo+')을 골랐습니다. 더 아래에 최적이 있을 수 있으니 '+(below!==null?below:'한 칸 아래')+' 까지 한 번 더 보세요.'});
-      }
-    }
+    /* 끝값을 골랐을 때 '한 칸 더 보세요' 는 뺐다 — 기록에 있는 문제가 아니라 기계의 짐작이고,
+       방금 정한 값에도 바로 떠서 진짜 경고를 묻었다. 범위는 변수 궤적 표에 그대로 보인다. */
   });
 
-  /* 쓰다가 뺀 재료. 값이 '없음' 은 scBlendScan 이 안 담으므로 여기서 따로 본다.
-     재료 칸을 하나도 안 적은 줄(완조리처럼 배합을 통째로 쓰는 단계)은 세지 않는다 —
-     세면 모든 재료가 '마지막 줄에 없음' 으로 잡혀 거짓 경고가 난다. */
-  const used=sc.items.filter(it=>sc.ing.some(k=>{ const v=String((it.v||{})[k]||'').trim(); return v && v!=='-'; }));
-  sc.ing.forEach(k=>{
-    const has=used.map(it=>{ const v=String((it.v||{})[k]||'').trim(); return !!v && v!=='-'; });
-    const lastHas=has.lastIndexOf(true);
-    if(lastHas<0) return;                       // 한 번도 안 쓴 칸
-    if(lastHas===has.length-1) return;          // 끝까지 쓰고 있다 (중간에 더한 재료 포함)
-    if((((sc.by[k]||{}).holds)||[]).length) return;   // 보류는 '뺀' 게 아니다 — 위에서 이미 보류로 알렸다
-    const after=has.length-1-lastHas, inN=has.filter(Boolean).length;
-    /* 뺀 이유를 이미 결과 칸에 적어 뒀으면 경고가 아니다. 한 화면에서
-       "이유가 여기 있다" 와 "왜 뺐는지 모르겠다" 가 같이 뜨면 기록을 못 믿는다. */
-    const why=used.filter(it=>{ const f=String(it.final||'');
-      return f.indexOf(k)>=0 && /제외|제거|뺐|뺀|빼고|빼기|내림|삭제/.test(f); });
-    if(why.length){
-      const w=why[0];      // 뺀 결정은 처음 적은 줄이다 — 뒤에서 그 얘기를 또 꺼낸 줄을 집으면 사유가 바뀐다
-      out.push({t:'note', k:k, m:k+scJ(k,'은','는')+' '+(w.cat?String(w.cat)+' 에서 ':'')
-        +'「'+String(w.final||'').trim()+'」 로 뺐습니다. 앞 '+inN+'줄은 '+k+scJ(k,'을','를')
-        +' 넣은 조건이라 뒤쪽 '+after+'줄과 같은 조건이 아닙니다 — 비교할 때 갈라서 보세요.'});
-      return;
-    }
-    out.push({t:'cond', k:k, m:k+scJ(k,'을','를')+' 도중에 뺐습니다 (뒤쪽 '+after+'줄에 없음). 왜 뺐는지 결과 칸에 안 적혀 있습니다 — 넣고 내린 판정과 빼고 내린 판정은 같은 조건이 아닙니다.'});
-  });
+  /* 뺀 재료 안내 세 줄은 뺐다. 결정 띠가 이미 '뺌 전분 · 바이오핵산 · 설탕' 이라고 말하고,
+     사유는 핵심 결론 초안(scConclDraft)이 들고 있다. 같은 사실을 세 군데서 말하면
+     읽는 사람이 다 흘려 읽는다. 여기 남는 건 '지금 손봐야 할 것' 뿐이다. */
 
   // 안 흔든 재료가 단계를 넘어 바뀌었으면 앞 판정은 그 조건이 아니다
   sc.ing.forEach(k=>{
@@ -3965,13 +3931,8 @@ function scBlendNext(r){
     out.push({t:'cond', k:k, m:k+scJ(k,'이','가')+' 도중에 '+b.uniq.join(' → ')+' 로 바뀌었습니다. 흔들려던 변수가 아니라면, 바뀌기 전에 내린 판정은 그 조건이 아닙니다 — 다시 보세요.'});
   });
 
-  // 한 변수씩 잡는 방식의 구멍 — 마지막에 처음 변수를 되짚는다
-  const done=moved.filter(k=>sc.by[k].picks.length);
-  if(done.length>=2){
-    const first=done[0];
-    const rest=done.slice(1).join('·');
-    out.push({t:'ofat', k:first, m:'한 번에 한 가지만 흔드셨습니다 — 맞는 방식입니다. 다만 '+first+scJ(first,'은','는')+' '+rest+scJ(rest,'을','를')+' 건드리기 전 조건에서 정했습니다. 마지막에 '+first+scJ(first,'을','를')+' 지금 조건에서 한 번만 다시 보세요.'});
-  }
+  /* '한 번에 한 가지만 흔드셨습니다 — 맞는 방식입니다' 는 뺐다. 칭찬은 할 일이 아니고,
+     뒤에 붙은 '처음 변수를 다시 보세요' 는 방법이 갈렸을 때 flip 이 이미 짚는다. */
   return out;
 }
 
