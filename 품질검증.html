@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208002635">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208234003">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -345,7 +345,7 @@ tailwind.config = { theme: { extend: {
   .sc-cc td.sc-x button:hover{ color:var(--bad); }
   .sc-fl{ margin:9px 0 0; padding-left:17px; font-size:12px; color:var(--muted); }
   .sc-fl li{ margin-bottom:3px; }
-  .sc-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
+  .sc-wrap{ overflow-x:auto; overflow-y:clip; border:1px solid var(--line); border-radius:10px; }
   .sc-tb{ border-collapse:collapse; width:100%; font-size:11.5px; min-width:1000px; }
   .sc-tb th, .sc-tb td{ border:1px solid var(--line); padding:5px 6px; text-align:left; vertical-align:top; }
   .sc-tb thead th{ background:var(--field); font-size:11px; font-weight:800; color:var(--muted);
@@ -580,6 +580,20 @@ tailwind.config = { theme: { extend: {
   .sc-hdt{ font-size:11.5px; color:var(--muted); line-height:1.6; }
   .sc-pk span{ font-size:13px; } .sc-pk span.on{ color:var(--good); } .sc-pk span.hold{ color:var(--warn); }
   .sc-rule-ro{ font-size:12px; color:var(--muted); line-height:1.65; margin:4px 0 0; }
+  /* 입력 검증 — 재료 칸이 40~50px 라 칸 안에 글을 넣으면 세로로 깨진다.
+     칸은 테두리만 칠하고 할 말은 표 아래 한 줄로 모은다. */
+  .sc-vmsgs{ display:flex; flex-direction:column; gap:5px; margin-top:9px; }
+  .sc-vmsg{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;
+    font-size:11.5px; font-weight:600; border-radius:7px; padding:6px 10px; line-height:1.55; }
+  .sc-vmsg.e{ background:#fdf1f0; color:var(--bad); }
+  .sc-vmsg.w{ background:#fdf8ec; color:#8a6414; }
+  .sc-vwhere{ font-weight:800; white-space:nowrap; opacity:.85; }
+  .sc-vok{ font-size:11.5px; color:var(--good); font-weight:700; padding:4px 2px; }
+  .sc-vadd{ appearance:none; border:1px solid var(--warn); background:#fff; color:#8a6414;
+    font-family:inherit; font-size:11px; font-weight:800; border-radius:6px; padding:3px 9px; cursor:pointer; }
+  .sc-vadd:hover{ background:var(--warn); color:#fff; }
+  .sc-tb td.sc-verr{ background:#fdf1f0; box-shadow:inset 0 0 0 2px var(--bad); }
+  .sc-tb td.sc-vask{ background:#fdf8ec; box-shadow:inset 0 0 0 2px var(--warn); }
   .sc-mixro{ font-size:13px; color:var(--accent); font-weight:800; }
   /* 결정 한 줄 띠 */
   .sc-vl{ display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
@@ -3731,6 +3745,81 @@ function scIngDel(i){
   r.ing.splice(i,1); (r.items||[]).forEach(it=>{ if(it.v) delete it.v[k]; });
   renderScRound(); scTouch();
 }
+/* ── 입력 검증 ──
+   값이 조용히 버려지는 걸 그 자리에서 잡는다. 12.07 에 '다채' 를 쓰셨을 때
+   그 열이 없어서 숫자가 들어갈 데가 없었는데 아무도 안 알려 줬다.
+   업체 스크린은 재료 칸이 숫자가 아니라 평가(빛깔·맵기·맛…)라 건드리지 않는다. */
+const SC_VSTOP=('물 분 초 개 번 줄 도 명 인 컵 스푼 큰술 작은술 배 점 차 회 일 월 년 시 그램 정도 이상 이하 약간 조금 '
+ +'기준 전체 기존 후보 대비 완조리 스크리닝 테스트 배합 비율 온도 시간 중량 수율 원가 가격 단가 합계 평균 최대 최소 '
+ +'오전 오후 아침 점심 저녁 내일 오늘 어제 다음 이번 지난 인분 그램당 차수 단계 회차 방법 결과 채택 보류').split(' ');
+
+function scValidate(r){
+  const out=[];
+  if(!r || !scIsBlend(r)) return out;
+  const ing=scCrit(r)||[];
+  (r.items||[]).forEach((it,i)=>{
+    const where=(String(it.cat||'').trim()||'(차수 없음)')+(it.no?(' · '+it.no):'');
+    ing.forEach(k=>{
+      const v=String((it.v||{})[k]||'').trim();
+      if(!v || v==='-') return;
+      if(/^[0-9]+(\.[0-9]+)?$/.test(v)) return;
+      const only=v.replace(/[^0-9.]/g,'');
+      out.push({t:'e', i:i, c:k, where:where+' · '+k,
+        m:'「'+v+'」 — 숫자만 넣습니다.'
+          +((only && /^[0-9]*\.?[0-9]+$/.test(only))
+            ? ' '+only+' 를 쓰시려던 건가요?'
+            : ' 단위·한글이 섞이면 1인 환산과 확정 배합에서 빠집니다.')});
+    });
+    /* 결과 칸에 '재료이름 숫자' 가 적혔는데 그 열이 없으면 그 숫자는 어디에도 안 남는다 */
+    const re=/([가-힣A-Za-z][가-힣A-Za-z]{1,9})\s*([0-9]+(?:\.[0-9]+)?)/g;
+    const fin=String(it.final||''); let m; const found=[];
+    while((m=re.exec(fin))){
+      const w=m[1];
+      if(ing.indexOf(w)>=0) continue;
+      if(SC_VSTOP.indexOf(w)>=0) continue;
+      if(found.indexOf(w)<0) found.push(w);
+    }
+    if(found.length) out.push({t:'w', i:i, fin:1, where:where+' · 결과', add:found,
+      m:'표에 '+found.join(' · ')+' 열이 없습니다 — 이대로 두면 그 숫자는 기록에 안 남습니다.'});
+  });
+  return out;
+}
+function scVmsgHTML(r){
+  if(scBrief()) return '';                     /* 보고용에는 안 넣는다 */
+  const v=scValidate(r);
+  if(!v.length) return scEd() ? '<div class="sc-vok">✓ 버려질 값 없음</div>' : '';
+  return v.map(x=>'<div class="sc-vmsg '+x.t+'">'
+    +'<span class="sc-vwhere">'+escapeHtml(x.where)+'</span><span>'+escapeHtml(x.m)+'</span>'
+    +((x.add&&scEd())?x.add.map(w=>'<button class="sc-vadd" data-add="'+escapeHtml(w)+'">'
+        +escapeHtml(w)+' 열 추가</button>').join(''):'')
+    +'</div>').join('');
+}
+/* 칸 테두리는 selector 로 찾지 않는다 — 재료 이름에 따옴표가 들어가면 조용히 깨진다 */
+function scVRefresh(){
+  const r=scRound(); if(!r) return;
+  const box=document.getElementById('scVmsgs'); if(box) box.innerHTML=scVmsgHTML(r);
+  const tb=document.getElementById('scTable'); if(!tb) return;
+  const byI={};
+  scValidate(r).forEach(x=>{ (byI[x.i]=byI[x.i]||[]).push(x); });
+  tb.querySelectorAll('td[data-i]').forEach(td=>{
+    td.classList.remove('sc-verr','sc-vask');
+    const list=byI[td.getAttribute('data-i')]; if(!list) return;
+    const c=td.getAttribute('data-c'), k=td.getAttribute('data-k');
+    list.forEach(x=>{
+      if(x.fin && k==='final') td.classList.add('sc-vask');
+      else if(!x.fin && c!==null && c===x.c) td.classList.add('sc-verr');
+    });
+  });
+}
+function scVAddIng(name){
+  const r=scRound(); if(!r||!scIsBlend(r)) return;
+  name=String(name||'').trim(); if(!name) return;
+  if(r.ing.indexOf(name)>=0){ scVRefresh(); return; }
+  r.ing.push(name);
+  renderScRound(); scTouch();
+  toast('"'+name+'" 열을 만들었습니다 — 줄마다 값을 넣으세요');
+}
+
 /* ═══ 배합 디벨롭 — 읽기 도구 ═══ */
 function scNum(v){ const n=parseFloat(String(v==null?'':v).replace(/[^0-9.\-]/g,'')); return isNaN(n)?null:n; }
 function scHow(it){ return /완조리/.test(String(it.name||'')) ? 'cook' : 'screen'; }
@@ -4803,6 +4892,7 @@ function renderScRound(){
         ${stages.map((s,si)=>`<th class="sc-sh">${escapeHtml(s)}${ED?`<button onclick="scDelStage(${si})" title="이 차수 삭제">×</button>`:''}</th>`).join('')}
         <th>${scLbl(r).fin}</th>${scIsBlend(r)?'<th title="● 채택 · ◐ 보류 · ○ 미정">채택</th>':''}${ED?'<th></th>':''}
       </tr></thead><tbody>${rows||`<tr><td colspan="99" style="text-align:center;color:var(--faint);padding:20px">${scLbl(r).one} 기록이 없습니다</td></tr>`}</tbody></table></div>
+      <div class="sc-vmsgs" id="scVmsgs"></div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px">
         ${ED?`<button class="bd-btn pri" onclick="scAddItem()">+ ${scLbl(r).one} 추가</button>
         <button class="bd-btn" onclick="scAddPhase()">+ 단계 추가</button>
@@ -5143,9 +5233,16 @@ function scBind(){
         else if(el.hasAttribute('data-s')){ it.st=it.st||[]; it.st[+el.getAttribute('data-s')]=val; }
         else it[el.getAttribute('data-k')]=val;
       }
-      scTouch();
+      scTouch(); scVRefresh();
     });
   });
+  /* 인라인 onclick 에 재료 이름을 박으면 따옴표 섞인 이름에서 조용히 깨진다 — 위임으로 받는다 */
+  const vm=document.getElementById('scVmsgs');
+  if(vm) vm.addEventListener('click', e=>{
+    const b=e.target.closest('.sc-vadd'); if(!b) return;
+    scVAddIng(b.getAttribute('data-add'));
+  });
+  scVRefresh();
 }
 
 function scConclAdd(){
