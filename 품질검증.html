@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208234003">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208234223">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3758,7 +3758,8 @@ function scValidate(r){
   if(!r || !scIsBlend(r)) return out;
   const ing=scCrit(r)||[];
   (r.items||[]).forEach((it,i)=>{
-    const where=(String(it.cat||'').trim()||'(차수 없음)')+(it.no?(' · '+it.no):'');
+    /* 차수를 아직 안 적은 줄이 있다 — 그때는 단계 이름으로 가리킨다 */
+    const where=(String(it.cat||'').trim()||String(it.ph||'').trim()||'(차수 없음)')+(it.no?(' · '+it.no):'');
     ing.forEach(k=>{
       const v=String((it.v||{})[k]||'').trim();
       if(!v || v==='-') return;
