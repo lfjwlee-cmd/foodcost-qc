@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208235306">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208235654">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2237,6 +2237,20 @@ function handoffHTML(st, cfg, meta){
   const VT={'○':'○ 사용 가능','△':'△ 조건부','×':'× 사용 불가'};
   const vs=jc.map(c=>st['final_'+c.id+'_v']).filter(Boolean);
   const worst = vs.includes('×')?'×':(vs.includes('△')?'△':(vs.includes('○')?'○':''));
+  const mixed = new Set(vs).size > 1;          /* 후보마다 판정이 갈린다 */
+  const VCH={'○':'#2f8f5b','△':'#c9922b','×':'#c0433a','생략':'#9a958d'};
+  /* 후보별 판정 — 전달서에서 제일 중요한 칸이다. 구매팀은 '어느 거래처를 쓰나' 를 보러 온다. */
+  const vRow=(c,isBase)=>{
+    const v=st['final_'+c.id+'_v']||'';
+    const nt=st['final_'+c.id+'_note']||'';
+    return '<tr><td><b>'+esc(c.name)+'</b>'+(isBase?' <span style="color:#9a958d">(기준)</span>':'')+'</td>'
+      +'<td style="text-align:center;white-space:nowrap">'
+      +(v?('<b style="color:'+(VCH[v]||'#111')+'">'+esc(v)+'</b>'):'<span style="color:#9a958d">미입력</span>')+'</td>'
+      +'<td>'+(esc(nt)||'<span style="color:#9a958d">사유 없음</span>')+'</td></tr>';
+  };
+  const vTable='<h3>후보별 판정</h3><table class="hs-t">'
+    +'<tr><th style="width:26%">후보</th><th style="width:12%">판정</th><th>사유</th></tr>'
+    +(base?vRow(base,true):'')+jc.map(c=>vRow(c,false)).join('')+'</table>';
   // 판단 근거 — ×·△ 항목만
   const basis=[];
   [['proc',cfg.process||[]],['sens',cfg.sensory||[]]].forEach(([p,gs])=>gs.forEach((gr,gi)=>(gr.items||[]).forEach((it,ii)=>{
@@ -2269,11 +2283,13 @@ function handoffHTML(st, cfg, meta){
       ${jc.map(c=>`<tr><td class="k">${esc(c.name)}</td><td colspan="3">${line(c)}</td></tr>`).join('')}
     </table>
     <div class="hs-band">
-      <div class="hs-b"><div class="l">검증 결과</div><div class="v">${VT[worst]||'판정 미입력'}</div></div>
+      <div class="hs-b"><div class="l">검증 결과</div><div class="v">${mixed?'후보마다 다름 — 아래 표':(VT[worst]||'판정 미입력')}</div></div>
       <div class="hs-b"><div class="l">사용 가능성</div><div class="v">${esc(usability(worst, st.nextAction))}</div></div>
       <div class="hs-b"><div class="l">후속 조치</div><div class="v">${g('nextAction')||'미정'}</div></div>
       <div class="hs-b"><div class="l">회신 기한</div><div class="v">${g('dueDate')||'-'}</div></div>
     </div>
+    ${vTable}
+    ${st.comment?`<h3>종합 평가</h3><p class="hs-pre">${g('comment')}</p>`:''}
     ${basis.length?`<h3>판단 근거</h3><ul class="basis">${basis.join('')}</ul>`:''}
     ${mTable}${aTable}
     ${st.improve?`<h3>개선 요청 사항</h3><p class="hs-pre">${g('improve')}</p>`:''}
@@ -2283,6 +2299,7 @@ function handoffHTML(st, cfg, meta){
       <tr><td class="k">예상 월사용량</td><td>${g('monthlyUse')||'미산정'}</td><td class="k">도입 목표</td><td>${g('targetDate')||'-'}</td></tr>
       <tr><td class="k">테스트 기간</td><td>${(st.testFrom||st.testTo)?esc((st.testFrom||'')+' ~ '+(st.testTo||'')):'-'}</td><td class="k">공급 가능</td><td>${g('supplyOk')||'미확인'}</td></tr>
       <tr><td class="k">요청 출처</td><td>${g('reqFrom')||'-'}</td><td class="k">검증 유형</td><td>${g('purposeType')||'-'}</td></tr>
+      ${st.note?`<tr><td class="k">특이사항</td><td colspan="3">${g('note')}</td></tr>`:''}
     </table>
   </div>`;
 }
