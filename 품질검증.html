@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208234708">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208235306">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2859,6 +2859,10 @@ const TYPE_ORDER=[
 /* ===================== 통합 셸 (로그인·목록·저장·기존제품) ===================== */
 const sb = (typeof sbGet==='function' ? sbGet() : supabase.createClient(SB_URL, SB_KEY));
 let CURRENT_ID=null, uploadedPhotos={}, saveTimer=null, DIRTY=false;
+/* CURRENT_SV — 이 기록을 불러왔을 때 서버에 찍혀 있던 시각. 저장할 때 서버에 되묻는 기준값이다.
+   없으면 덮어쓰기가 된다 — 2026-12-04 에 살마니 한 줄이 그렇게 사라졌다.
+   CURRENT_CONF — 한 번 충돌하면 더 안 쓴다. 계속 쓰면 남의 작업을 계속 지우게 된다. */
+let CURRENT_SV='', CURRENT_CONF=false;
 function esc(s){ try{ if(typeof escapeHtml==='function') return escapeHtml(s); }catch(e){} return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 /* 유형 → config 생성 */
@@ -3404,16 +3408,35 @@ async function extendDue(days){
   await saveBoardAction('dueDate', to);
   toast('회신 기한을 '+to+' 로 미뤘습니다 (연장 '+hist.length+'회)');
 }
+/* data jsonb 의 한 칸만 고치는 저장.
+   읽고 → 고치고 → 쓰는 사이에 남이 먼저 저장하면 그 사람 작업이 통째로 날아간다.
+   updated_at 으로 되묻고, 어긋났으면 덮지 않고 **다시 읽어서 얹는다**.
+   (한 칸만 바꾸는 일이라 다시 읽고 얹는 게 맞다 — 전체 에디터는 되읽기가 아니라 중단이다) */
+async function patchReport(id, apply, tries){
+  tries = tries || 3;
+  for(let n=0; n<tries; n++){
+    const {data,error}=await sb.from('qc_reports').select('data,updated_at').eq('id',id).single();
+    if(error) throw error;
+    const d=data.data||{}; d.state=d.state||{};
+    apply(d);
+    let q=sb.from('qc_reports').update({data:d, updated_at:new Date().toISOString()}).eq('id',id);
+    q = data.updated_at ? q.eq('updated_at', data.updated_at) : q.is('updated_at', null);
+    const up=await q.select('updated_at');
+    if(up.error) throw up.error;
+    if(up.data && up.data.length) return d;
+    await new Promise(r=>setTimeout(r, 140*(n+1)));
+  }
+  throw new Error('다른 창에서 계속 고치고 있습니다 — 잠시 뒤 다시 눌러 주세요');
+}
+
 async function saveBoardAction(field, value){
   if(!BDETAIL) return;
   const msg=document.getElementById('bdSaveMsg'); if(msg) msg.textContent='저장 중…';
   try{
-    const {data,error}=await sb.from('qc_reports').select('data').eq('id',BDETAIL.id).single();
-    if(error) throw error;
-    const d=data.data||{}; d.state=d.state||{}; d.state[field]=value;
-    if(field==='nextAction'||field==='dueDate') d.state.nextActionAt=new Date().toISOString();
-    const up=await sb.from('qc_reports').update({data:d, updated_at:new Date().toISOString()}).eq('id',BDETAIL.id);
-    if(up.error) throw up.error;
+    const d=await patchReport(BDETAIL.id, (x)=>{
+      x.state[field]=value;
+      if(field==='nextAction'||field==='dueDate') x.state.nextActionAt=new Date().toISOString();
+    });
     BDETAIL.data=d;
     const r=NBOARD.find(x=>x.id===BDETAIL.id);
     if(r){ if(field==='nextAction') r.action=value; if(field==='dueDate') r.due=value; if(field==='archived') r.arch=value||null; if(field==='stage') r.stage=value; }
@@ -3659,11 +3682,22 @@ async function quickSave(){
     quickAt: new Date().toISOString()
   });
   try{
-    const {error}=await sb.from('qc_reports').upsert({
-      id:id, date:st.date, ingredient:prod, brand:st.quickBrand||'', maker:st.quickMaker||'',
-      category:'', verdict:v, data:{state:st}, updated_at:new Date().toISOString()
-    },{onConflict:'id'});
-    if(error) throw error;
+    const qrow={ id:id, date:st.date, ingredient:prod, brand:st.quickBrand||'', maker:st.quickMaker||'',
+      category:'', verdict:v, data:{state:st}, updated_at:new Date().toISOString() };
+    /* 고치는 경우엔 열었을 때 값과 서버가 같을 때만 쓴다 */
+    const qsv = (QEDIT && QEDIT.rec) ? (QEDIT.rec.updated_at||'') : '';
+    if(qsv){
+      const up=await sb.from('qc_reports').update(qrow).eq('id',id).eq('updated_at',qsv).select('updated_at');
+      if(up.error) throw up.error;
+      if(!up.data || !up.data.length){
+        box.querySelector('#qkMsg').innerHTML='<b style="color:var(--bad)">저장 안 됨 — 다른 창에서 이 기록을 먼저 고쳤습니다.</b><br>적어 둔 글을 복사해 두고 창을 닫았다 다시 여세요.';
+        return;
+      }
+      QEDIT.rec.updated_at=up.data[0].updated_at;
+    }else{
+      const up=await sb.from('qc_reports').upsert(qrow,{onConflict:'id'}).select('updated_at');
+      if(up.error) throw up.error;
+    }
     // 전체 표에도 한 줄 — 약식이라고 표시해 둔다
     await sb.from('qc_ledger').upsert([{ id:id+'|q', date:st.date, ingredient:prod, target:'약식',
       brand:st.quickBrand||'', maker:st.quickMaker||'', origin:'', spec:'', exp:'', lot:'',
@@ -5868,13 +5902,11 @@ async function delRequest(id){
 async function saveReqStatus(id, v){
   const m=document.getElementById('rqSaveMsg'); if(m) m.textContent='저장 중…';
   try{
-    const {data,error}=await sb.from('qc_reports').select('data').eq('id',id).single();
-    if(error) throw error;
-    const d=data.data||{}; d.state=d.state||{}; d.state.reqStatus=v; d.state.reqStatusAt=new Date().toISOString();
-    // 입고로 넘기면 그날로 찍어 둔다. 실제 입고일이 다르면 아래 칸에서 고친다.
-    if(v==='샘플 입고' && !d.state.reqArrived) d.state.reqArrived = isoDate();
-    const up=await sb.from('qc_reports').update({data:d, updated_at:new Date().toISOString()}).eq('id',id);
-    if(up.error) throw up.error;
+    const d=await patchReport(id, (x)=>{
+      x.state.reqStatus=v; x.state.reqStatusAt=new Date().toISOString();
+      // 입고로 넘기면 그날로 찍어 둔다. 실제 입고일이 다르면 아래 칸에서 고친다.
+      if(v==='샘플 입고' && !x.state.reqArrived) x.state.reqArrived = isoDate();
+    });
     const r=REQS.find(x=>x.id===id);
     if(r){ r.st.reqStatus=v; r.st.reqStatusAt=d.state.reqStatusAt;
            r.st.reqArrived=d.state.reqArrived; }   // 자동으로 찍힌 입고일도 같이 받아온다
@@ -5886,11 +5918,7 @@ async function saveReqStatus(id, v){
 async function saveReqField(id, field, v){
   const m=document.getElementById('rqSaveMsg'); if(m) m.textContent='저장 중…';
   try{
-    const {data,error}=await sb.from('qc_reports').select('data').eq('id',id).single();
-    if(error) throw error;
-    const d=data.data||{}; d.state=d.state||{}; d.state[field]=v;
-    const up=await sb.from('qc_reports').update({data:d, updated_at:new Date().toISOString()}).eq('id',id);
-    if(up.error) throw up.error;
+    await patchReport(id, (x)=>{ x.state[field]=v; });
     const r=REQS.find(x=>x.id===id); if(r) r.st[field]=v;
     if(m){ m.textContent='저장됨'; setTimeout(()=>{ if(m) m.textContent=''; },1600); }
     renderRequests();
@@ -6005,7 +6033,7 @@ function createNew(){
   const prod=document.getElementById('newProd').value.trim(); const key=document.getElementById('newType').value;
   if(!prod){ alert('제품명을 입력하세요.'); return; }
   document.getElementById('shNew').style.display='none';
-  CURRENT_ID=null; uploadedPhotos={};
+  CURRENT_ID=null; CURRENT_SV=''; CURRENT_CONF=false; uploadedPhotos={};
   const init={ product:prod, date:isoDate(), store:'', inspector:'', brands:['인생아구찜'], _type:key };
   // 샘플 요청에서 넘어온 경우 — 적은 내용을 다시 치게 하지 않는다
   const fromReq = window.__FROM_REQ ? (REQS.find(x=>x.id===window.__FROM_REQ)||null) : null;
@@ -6056,7 +6084,8 @@ async function openReport(id){
   if(error){ toast('불러오기 오류'); return; }
   // 약식은 항목표가 없다. 전체 에디터를 열면 빈 화면만 나온다.
   if(((data.data||{}).state||{}).quick==='Y'){ quickOpen(Object.assign({id:id}, data)); return; }
-  CURRENT_ID=id; const d=data.data||{}; uploadedPhotos={};
+  CURRENT_ID=id; CURRENT_SV=data.updated_at||''; CURRENT_CONF=false;
+  const d=data.data||{}; uploadedPhotos={};
   applyConfig(d.config||{}, d.state||{});
   photosObj={};
   for(const pk of (d.photoKeys||[])){ try{ const {data:blob}=await sb.storage.from('qc-photos').download(id+'/'+pk+'.jpg'); if(blob){ photosObj[pk]=await blobToDataURL(blob); uploadedPhotos[pk]=1; } }catch(e){} }
@@ -6064,12 +6093,30 @@ async function openReport(id){
 }
 
 /* ---------- 저장 (자동/수동) ---------- */
-function scheduleSave(){ DIRTY=true; document.getElementById('edStamp').textContent='저장 대기…'; clearTimeout(saveTimer); saveTimer=setTimeout(saveReport, 1500); }
+function edStampSet(t){ const m=document.getElementById('edStamp'); if(!m) return;
+  if(CURRENT_CONF) return;                    /* 충돌 안내를 지우면 안 된다 */
+  m.style.color=''; m.textContent=t; }
+function edConfMsg(){
+  const m=document.getElementById('edStamp'); if(!m) return;
+  m.style.color='var(--bad)'; m.style.whiteSpace='normal';
+  m.innerHTML='<b>저장 안 됨 — 다른 창에서 이 기록을 먼저 고쳤습니다.</b> '
+    +'지금 화면의 수정은 서버에 안 들어갔습니다. '
+    +'<button class="bd-btn" style="margin-left:6px" onclick="edReloadConf()">서버 내용 불러오기</button>';
+}
+function edReloadConf(){
+  if(!confirm('서버에 저장된 내용을 다시 불러옵니다.\n\n지금 화면에서 고친 것은 사라집니다 — 적어 둘 게 있으면 먼저 옮기세요.')) return;
+  const id=CURRENT_ID; CURRENT_CONF=false; CURRENT_SV='';
+  const m=document.getElementById('edStamp');
+  if(m){ m.style.color=''; m.style.whiteSpace='nowrap'; m.textContent=''; }
+  openReport(id);
+}
+function scheduleSave(){ DIRTY=true; edStampSet('저장 대기…'); clearTimeout(saveTimer); saveTimer=setTimeout(saveReport, 1500); }
 async function saveReport(){
   if(document.getElementById('appWrap').style.display==='none') return;   // 에디터 아닐 때 저장 안 함
   try{ collect(); }catch(e){}
+  if(CURRENT_CONF){ edConfMsg(); return; }   /* 사진 올리기 전에 막는다 */
   if(!CURRENT_ID) CURRENT_ID='r_'+Date.now()+'_'+Math.floor(Math.random()*1e5);
-  document.getElementById('edStamp').textContent='저장 중…';
+  edStampSet('저장 중…');
   // 새 사진만 업로드
   const keys=[];
   for(const pk of Object.keys(photosObj||{})){ const durl=photosObj[pk]; if(!durl){continue;} keys.push(pk);
@@ -6082,7 +6129,25 @@ async function saveReport(){
     category:C.category||'', maker:(mi>=0?(state['spec_'+mi+'_'+((judgeCols()[0]||cols[0]).id)]||''):''),
     verdict:(judgeCols().map(c=>state['final_'+c.id+'_v']).find(Boolean)||''),   // 기준 열 제외
     data:{ config:C, state:state, photoKeys:keys }, updated_at:new Date().toISOString() };
-  const {error}=await sb.from('qc_reports').upsert(rec,{onConflict:'id'});
+  /* 불러온 뒤 서버가 바뀌었으면 쓰지 않는다. updated_at 이 그대로일 때만 통과한다.
+     0줄이 돌아오면 그 사이 누가 먼저 저장했다는 뜻이다. */
+  let error=null;
+  try{
+    if(CURRENT_SV){
+      const up=await sb.from('qc_reports').update(rec)
+        .eq('id',CURRENT_ID).eq('updated_at',CURRENT_SV).select('updated_at');
+      if(up.error) throw up.error;
+      if(!up.data || !up.data.length){
+        CURRENT_CONF=true; edConfMsg(); toast('다른 창에서 먼저 저장했습니다 — 저장하지 않았습니다');
+        return;
+      }
+      CURRENT_SV=up.data[0].updated_at;
+    }else{
+      const up=await sb.from('qc_reports').upsert(rec,{onConflict:'id'}).select('updated_at');
+      if(up.error) throw up.error;
+      CURRENT_SV=(up.data&&up.data[0])?up.data[0].updated_at:rec.updated_at;
+    }
+  }catch(e){ error=e; }
   // 제조회사별 대시보드(qc_ledger)에도 요약 동기화
   try{
     const gi=(n)=>{ const i=(typeof specIdx==='function')?specIdx(n):-1; return i; };
@@ -6092,8 +6157,8 @@ async function saveReport(){
       exp:'', lot:'', verdict:state['final_'+c.id+'_v']||'', reason:state['final_'+c.id+'_note']||'', note:state.note||'' }));
     await sb.from('qc_ledger').upsert(led,{onConflict:'id'});
   }catch(e){}
-  document.getElementById('edStamp').textContent = error?('저장 오류'):('저장됨 '+new Date().toLocaleTimeString('ko-KR'));
-  DIRTY=false;
+  edStampSet(error?('저장 오류 — '+(error.message||error)):('저장됨 '+new Date().toLocaleTimeString('ko-KR')));
+  if(!error) DIRTY=false;    /* 실패했는데 DIRTY 를 끄면 안 고쳐진 채 끝난다 */
 }
 
 /* ---------- 기존 제품 불러오기 ---------- */
