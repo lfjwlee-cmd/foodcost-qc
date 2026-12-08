@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208234447">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208234708">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3788,6 +3788,7 @@ function scValidate(r){
 }
 function scVmsgHTML(r){
   if(scBrief()) return '';                     /* 보고용에는 안 넣는다 */
+  if(!scIsBlend(r)) return '';                 /* 업체 스크린은 검증 대상이 아니다 — 괜히 OK 라고 하면 안 된다 */
   const v=scValidate(r);
   if(!v.length) return scEd() ? '<div class="sc-vok">✓ 버려질 값 없음</div>' : '';
   return v.map(x=>'<div class="sc-vmsg '+x.t+'">'
