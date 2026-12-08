@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208234223">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261208234447">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -349,7 +349,8 @@ tailwind.config = { theme: { extend: {
   .sc-tb{ border-collapse:collapse; width:100%; font-size:11.5px; min-width:1000px; }
   .sc-tb th, .sc-tb td{ border:1px solid var(--line); padding:5px 6px; text-align:left; vertical-align:top; }
   .sc-tb thead th{ background:var(--field); font-size:11px; font-weight:800; color:var(--muted);
-    position:sticky; top:0; z-index:1; white-space:nowrap; }
+    position:sticky; top:var(--shhead,118px); z-index:1; white-space:nowrap;
+    box-shadow:0 1px 0 var(--line-strong); }
   .sc-tb td[contenteditable]:hover,
   .sc-tb span[contenteditable]:hover{ background:#faf7f4; cursor:text; }
   .sc-tb td[contenteditable]:focus,
@@ -3812,6 +3813,15 @@ function scVRefresh(){
     });
   });
 }
+/* 표 열 이름을 어디에 붙일지 — 앱 상단바(제목+탭) 바로 밑이다.
+   창을 좁히면 탭이 줄바꿈돼 높이가 달라지니 숫자를 박지 않고 잰다. */
+function scHeadOffset(){
+  const h=document.getElementById('shHead');
+  const v=h?Math.round(h.getBoundingClientRect().height):118;
+  document.documentElement.style.setProperty('--shhead', (v>0?v:118)+'px');
+}
+addEventListener('resize', scHeadOffset);
+
 function scVAddIng(name){
   const r=scRound(); if(!r||!scIsBlend(r)) return;
   name=String(name||'').trim(); if(!name) return;
@@ -5243,7 +5253,7 @@ function scBind(){
     const b=e.target.closest('.sc-vadd'); if(!b) return;
     scVAddIng(b.getAttribute('data-add'));
   });
-  scVRefresh();
+  scVRefresh(); scHeadOffset();
 }
 
 function scConclAdd(){
@@ -6128,7 +6138,7 @@ function injectShell(){
   document.body.appendChild(gate);
 
   const list=document.createElement('div'); list.id='shList'; list.style.cssText='display:none;position:fixed;inset:0;z-index:60;background:#f4f2ee;overflow:auto';
-  list.innerHTML=`<div style="position:sticky;top:0;z-index:5;background:#f4f2ee;border-bottom:1px solid #d4d0c8">
+  list.innerHTML=`<div id="shHead" style="position:sticky;top:0;z-index:5;background:#f4f2ee;border-bottom:1px solid #d4d0c8">
     <div style="max-width:1280px;margin:0 auto;padding:16px 16px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
       <div><h1 style="font-size:21px;font-weight:800;color:#1d1b18;letter-spacing:-.02em"><i class="fa-solid fa-clipboard-check" style="color:#c1553a"></i> 식자재 검증 센터</h1>
       <p style="font-size:12px;color:#6f6b64">메뉴개발팀 · 구매공급팀 <span id="shCnt" style="color:#9a958d"></span></p></div>
