@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261209005146">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261209005445">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3400,15 +3400,9 @@ async function delFromBoard(){
               cmt?('협의 기록 '+cmt+'건'):'', (st.photoRows&&(BDETAIL.data||{}).photoKeys||[]).length?'사진':''].filter(Boolean).join(' · ');
   if(!confirm('이 검증을 완전히 지울까요?\n\n' + what + '\n\n전체 표의 행과 협의 기록도 함께 사라집니다. 되돌릴 수 없습니다.\n보관만 하려면 [예전 자료로] 를 쓰세요.')) return;
   const id=BDETAIL.id;
-  try{
-    const {data:lg}=await sb.from('qc_ledger').select('id');
-    const mine=(lg||[]).map(x=>x.id).filter(x=>String(x).split('|')[0]===id);
-    if(mine.length) await sb.from('qc_ledger').delete().in('id',mine);
-  }catch(e){}
-  try{ await sb.from('qc_comments').delete().eq('report_id',id); }catch(e){}
+  await purgeReport(id);
   const {error}=await sb.from('qc_reports').delete().eq('id',id);
   if(error){ toast('삭제 실패: '+error.message); return; }
-  try{ Object.keys(localStorage).forEach(k=>{ if(k.indexOf(id)>=0) localStorage.removeItem(k); }); }catch(e){}
   BDETAIL=null; BSEL=null;
   document.getElementById('boardDetail').innerHTML='<div class="bd-card" style="padding:30px;text-align:center;color:var(--faint);font-size:13px">왼쪽에서 항목을 고르세요.</div>';
   await loadNativeBoard();
@@ -3645,17 +3639,30 @@ function renderReports(){
 }
 function toggleGroupList(mi){ const k=(window.__MKEYS||[])[mi]; if(k==null)return; window.__COLLAPSED=window.__COLLAPSED||{}; window.__COLLAPSED[k]=(window.__COLLAPSED[k]===false); renderReports(); }
 function openReportIdx(i){ const r=(window.__RFLAT||[])[i]; if(r) openReport(r.id); }
-function delReportIdx(i){ const r=(window.__RFLAT||[])[i]; if(r) delReport(r.id); }
-async function delReport(id){
-  if(!confirm('이 검증을 삭제할까요? (되돌릴 수 없음)')) return;
-  // 대장은 '검증id|열id' 로 행이 따로 쌓인다. 같이 안 지우면 전체 표에 유령 행으로 남는다.
+/* 검증 하나에 딸린 것들 — 대장 줄, 협의 기록, 보관함 사진, 이 기기 사본.
+   하나라도 빠뜨리면 전체 표에 유령 줄이 남거나 쓰지도 않는 사진이 영영 쌓인다. */
+async function purgeReport(id){
   try{
     const {data:lg}=await sb.from('qc_ledger').select('id');
     const mine=(lg||[]).map(x=>x.id).filter(x=>String(x).split('|')[0]===id);
     if(mine.length) await sb.from('qc_ledger').delete().in('id',mine);
   }catch(e){}
-  await sb.from('qc_reports').delete().eq('id',id);
+  try{ await sb.from('qc_comments').delete().eq('report_id',id); }catch(e){}
+  try{
+    const {data:fl}=await sb.storage.from('qc-photos').list(id);
+    if(fl && fl.length) await sb.storage.from('qc-photos').remove(fl.map(f=>id+'/'+f.name));
+  }catch(e){}
+  try{ const db=await idbOpen();
+    await new Promise(res=>{ const t=db.transaction('photos','readwrite');
+      t.objectStore('photos').delete('ph_'+id); t.oncomplete=()=>res(); t.onerror=()=>res(); }); }catch(e){}
   try{ Object.keys(localStorage).forEach(k=>{ if(k.indexOf(id)>=0) localStorage.removeItem(k); }); }catch(e){}
+}
+
+function delReportIdx(i){ const r=(window.__RFLAT||[])[i]; if(r) delReport(r.id); }
+async function delReport(id){
+  if(!confirm('이 검증을 삭제할까요?\n\n전체 표의 줄 · 협의 기록 · 사진까지 함께 지워집니다. 되돌릴 수 없습니다.')) return;
+  await purgeReport(id);
+  await sb.from('qc_reports').delete().eq('id',id);
   loadReports();
 }
 
