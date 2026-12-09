@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261208235654">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261209005146">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1101,10 +1101,25 @@ if(!Object.keys(state).length && C.seed){ try{ state=JSON.parse(JSON.stringify(C
 let radarChart;
 // 사진은 용량이 커서 localStorage(5MB) 대신 IndexedDB에 저장
 let photosObj = {};
-const PKEY = 'qc_'+(C.ingredient||'item')+'_photos';
+/* 기록마다 다른 칸을 쓴다. 예전엔 const 라 로드 시점 값('qc_item_photos')으로 굳어
+   모든 기록이 한 칸을 같이 썼다. 저장 전 기록은 아직 id 가 없어 품목명으로 임시 보관한다. */
+function pkey(){ return 'ph_' + (CURRENT_ID || ('new_' + (C.ingredient || 'item'))); }
 function idbOpen(){ return new Promise((res,rej)=>{ const r=indexedDB.open('qc_photos_db',1); r.onupgradeneeded=()=>{ r.result.createObjectStore('photos'); }; r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
-async function idbLoadPhotos(){ try{ const db=await idbOpen(); return await new Promise((res,rej)=>{ const t=db.transaction('photos','readonly').objectStore('photos').get(PKEY); t.onsuccess=()=>res(t.result||{}); t.onerror=()=>rej(t.error); }); }catch(e){ return {}; } }
-async function idbSavePhotos(){ try{ const db=await idbOpen(); await new Promise((res,rej)=>{ const t=db.transaction('photos','readwrite'); t.objectStore('photos').put(photosObj,PKEY); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); document.getElementById('saveStamp').textContent='사진 저장됨'; }catch(e){ toast('사진 저장 실패'); } }
+async function idbLoadPhotos(key){ try{ const db=await idbOpen(); const k=key||pkey(); return await new Promise((res,rej)=>{ const t=db.transaction('photos','readonly').objectStore('photos').get(k); t.onsuccess=()=>res(t.result||{}); t.onerror=()=>rej(t.error); }); }catch(e){ return {}; } }
+async function idbSavePhotos(){ try{ const db=await idbOpen(); const k=pkey(); await new Promise((res,rej)=>{ const t=db.transaction('photos','readwrite'); t.objectStore('photos').put(photosObj,k); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); document.getElementById('saveStamp').textContent='사진 저장됨'; }catch(e){ toast('사진 저장 실패'); } }
+/* 서버에 올라간 사진은 기기 사본을 둘 필요가 없다 — 용량만 먹는다.
+   아직 못 올라간 것만 남긴다(전원이 꺼지거나 인터넷이 끊겨도 그건 살아야 한다). */
+async function idbPrune(keys){
+  try{ const db=await idbOpen();
+    for(const k of keys){ if(!k) continue;
+      const cur=await new Promise((res,rej)=>{ const t=db.transaction('photos','readonly').objectStore('photos').get(k); t.onsuccess=()=>res(t.result||{}); t.onerror=()=>rej(t.error); });
+      const left={}; Object.keys(cur||{}).forEach(pk=>{ if(!uploadedPhotos[pk]) left[pk]=cur[pk]; });
+      await new Promise((res,rej)=>{ const t=db.transaction('photos','readwrite'); const os=t.objectStore('photos');
+        if(Object.keys(left).length) os.put(left,k); else os.delete(k);
+        t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); });
+    }
+  }catch(e){}
+}
 function applyPhotos(){ Object.keys(photosObj||{}).forEach(pk=>{ if(photosObj[pk] && document.getElementById('pb_'+pk)) setPhoto(pk,photosObj[pk]); }); }
 
 // process/sensory 를 그룹 배열로 정규화 (문자열/평면 배열도 허용)
@@ -6106,6 +6121,9 @@ async function openReport(id){
   applyConfig(d.config||{}, d.state||{});
   photosObj={};
   for(const pk of (d.photoKeys||[])){ try{ const {data:blob}=await sb.storage.from('qc-photos').download(id+'/'+pk+'.jpg'); if(blob){ photosObj[pk]=await blobToDataURL(blob); uploadedPhotos[pk]=1; } }catch(e){} }
+  /* 아직 서버에 못 올라간 사진은 이 기기에만 있다 — 서버 사진을 덮지 않고 빈 칸만 채운다 */
+  try{ const local=await idbLoadPhotos();
+    Object.keys(local||{}).forEach(pk=>{ if(!photosObj[pk] && local[pk]) photosObj[pk]=local[pk]; }); }catch(e){}
   applyPhotos(); showEditor(); loadComments();
 }
 
@@ -6132,6 +6150,7 @@ async function saveReport(){
   if(document.getElementById('appWrap').style.display==='none') return;   // 에디터 아닐 때 저장 안 함
   try{ collect(); }catch(e){}
   if(CURRENT_CONF){ edConfMsg(); return; }   /* 사진 올리기 전에 막는다 */
+  const pkBefore = pkey();                   /* 아직 id 가 없을 때 쓰던 임시 칸 */
   if(!CURRENT_ID) CURRENT_ID='r_'+Date.now()+'_'+Math.floor(Math.random()*1e5);
   edStampSet('저장 중…');
   // 새 사진만 업로드
@@ -6175,7 +6194,8 @@ async function saveReport(){
     await sb.from('qc_ledger').upsert(led,{onConflict:'id'});
   }catch(e){}
   edStampSet(error?('저장 오류 — '+(error.message||error)):('저장됨 '+new Date().toLocaleTimeString('ko-KR')));
-  if(!error) DIRTY=false;    /* 실패했는데 DIRTY 를 끄면 안 고쳐진 채 끝난다 */
+  if(!error){ DIRTY=false; idbPrune([pkBefore, pkey()]); }
+  /* 실패했는데 DIRTY 를 끄면 안 고쳐진 채 끝난다. 사진 사본도 그대로 둔다. */
 }
 
 /* ---------- 기존 제품 불러오기 ---------- */
