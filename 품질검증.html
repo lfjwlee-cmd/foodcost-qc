@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#c1553a">
-<meta name="qc-build" content="20261209005445">   <!-- deploy.sh 가 배포 시각으로 치환 -->
+<meta name="qc-build" content="20261209005835">   <!-- deploy.sh 가 배포 시각으로 치환 -->
 <title>식자재 검증 센터</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1944,7 +1944,12 @@ function buildSummary(){
   else if(os.length===N) a+='전부 ○ 사용 가능.';
   else if(ts.length===N) a+='전부 △ 조건부 사용 가능.';
   else a+=[os.length?`○ ${os.join('·')}`:'', ts.length?`△ ${ts.join('·')}`:'', xs.length?`× ${xs.join('·')}`:''].filter(Boolean).join(' / ')+'.';
-  a+=` 항목 ${rows.length}개 중 × ${xr.length}개`+(tr.length?` · △ ${tr.length}개`:'')+'.';
+  /* 한 항목도 안 매겼는데 '항목 42개 중 × 0개' 라고 하면 42개가 다 통과한 것처럼 읽힌다.
+     이 문장은 이제 구매팀 전달서에도 그대로 나간다 — 안 본 걸 봤다고 하면 안 된다. */
+  const judged=rows.filter(r=>r.vals.some(x=>x.v&&x.v!=='생략')).length;
+  if(!judged) a+=` 항목표(${rows.length}개)는 매기지 않음 — 최종 판정은 항목표 없이 내린 것임.`;
+  else if(judged<rows.length) a+=` 항목 ${rows.length}개 중 ${judged}개만 매김 · × ${xr.length}개`+(tr.length?` · △ ${tr.length}개`:'')+'.';
+  else a+=` 항목 ${rows.length}개 중 × ${xr.length}개`+(tr.length?` · △ ${tr.length}개`:'')+'.';
   if(xr.length) a+=` (× 항목 — ${xr.map(r=>r.label).join(', ')})`;
   S.push(a);
 
